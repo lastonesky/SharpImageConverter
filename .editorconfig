@@ -1,9 +1,9 @@
 root = true
 
-# 仓库现有文件是 CRLF（git 侧由 .gitattributes 的 text=auto 归一为 LF）。
+# 全仓库统一 LF：.gitattributes 强制 C# 源码按 LF 检出，三平台格式检查一致。
 [*]
 charset = utf-8
-end_of_line = crlf
+end_of_line = lf
 insert_final_newline = true
 indent_style = space
 indent_size = 4
