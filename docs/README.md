@@ -33,7 +33,7 @@
 
 | 路径 | 说明 |
 |---|---|
-| [../tools/build-cli.sh](../tools/build-cli.sh) | 构建 CLI 单文件自包含可执行文件（win/linux/osx，用于 Release 资产） |
+| [../tools/build-cli.sh](../tools/build-cli.sh) | 构建 CLI 依赖框架发布资产（win/linux 单文件、osx-arm64 目录式，用于 Release） |
 | [../tools/gif-compare.sh](../tools/gif-compare.sh) | GIF 优化前后同口径的 `--gif-bench` 对比 |
 | [../tools/perf/](../tools/perf/) | `SicBench` 基准与 `run-ab.sh` / `run-bench.ps1` / `compare.ps1`；`run-bench.ps1` 会生成 `PerfCompare-<stamp>.md`（可再生成，不入库） |
 

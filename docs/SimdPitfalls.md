@@ -120,3 +120,12 @@ A2 首次失败时直觉是新 SIMD 写错了，实际是参考实现把 8 个�
 **K15. Average / Paeth 的收益随 bpp 剧烈变化，必须先建基准。**
 `chainLen = ceil(16/bpp)`：bpp=4 → 4 次迭代（估 2–3x）、bpp=3 → 6 次（更薄）、
 **bpp=1 → 16 次（比标量慢）**。必须按 `bpp >= 3` 门控并在合入前用基准确认收益为正。
+
+**K16. `AdvSimd.Arm64.VectorTableLookup` 的参数顺序与 `Ssse3.Shuffle` 相反。**
+`Ssse3.Shuffle(value, mask)` 是「数据在前、掩码在后」，
+`VectorTableLookup(table, indices)` 是「表（数据）在前、索引（掩码）在后」。
+照抄 x86 调用点写成 `VectorTableLookup(mask, v)` 会编译通过、但变成「拿掩码当表、拿数据当索引」：
+数据字节 ≥ 16 时输出 0，小值则从掩码里取值，表现为像素通道被静默清零/错位。
+2026-12 实测：`SimdHelper` 的 7 处 BGR/BGRA 转换全踩此坑，M4 上 20 个测试失败；
+改为 `VectorTableLookup(v, mask)` 后 568 项快速测试全绿。新代码优先走
+`SimdCompat.ShuffleBytes{Raw}`（内部已固定参数顺序），必须直接调用时按本条复核。

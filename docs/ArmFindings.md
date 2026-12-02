@@ -6,6 +6,9 @@
 > 唯一成立的是硬件 CRC32。
 >
 > 判定取**中位数**，产物哈希必须与基线逐字节一致（已知例外见 §6.1）。
+>
+> 口径提示：§3 / §4 / §9 中涉及 WebP 的数字来自**历史上使用原生 libwebp 的版本**；
+> 当前库为纯托管 WebP 编解码，那些绝对耗时只作历史基线，不能与现在的实现直接比较。
 
 ## 1. 测试环境与能力探测
 
@@ -329,3 +332,24 @@ SQRDMLAH(acc, a, b) = sat16( acc + ((2·a·b + 0x8000) >> 16) )
 4. **x86 侧必须保持 1:1**：任何进 `SimdCompat.cs` 的封装，x86 分支仍是原来的内在函数；
    改完重跑 `python .perf/x86-ab.py`（5 轮全量），参考值几何平均 1.008x / 1.006x、噪声地板 12%。
    只要仍在 1.00 附近的噪声带内，就算 ARM 改动没有波及 x86。
+
+## 11. 日常门禁与本机复测
+
+ARM 路径不再是「发 tag 才跑一次」：`.github/workflows/ci.yml` 的矩阵已包含 `macos-15`
+（arm64），每次 push / PR 都在原生 ARM runner 上编译并跑 `Category!=Slow` 测试集，
+覆盖 NEON 分派与 SIMD 原语对拍（见 `SharpImageConverter.Tests/Compat/SimdCompatTests.cs`）。
+
+在 M4 Mac mini 上复现同一套门禁：
+
+```bash
+dotnet test --solution SharpImageConvert.slnx -c Release --filter "Category!=Slow"
+bash tools/build-cli.sh osx-arm64       # 目录式产物，脚本自动 ad-hoc 签名
+```
+
+需要细粒度性能对照时沿用 `tools/perf/run-ab.sh`（关分层编译、同构建内 A/B），
+不要把单次微基准当结论；P/E 核调度漂移见 §10 第 2 条。
+
+**门禁上线当天就抓到一个真 bug**：`SimdHelper` 的 7 处 BGR/BGRA 转换把
+`VectorTableLookup(table, indices)` 的参数写反（照抄 `Ssse3.Shuffle(value, mask)` 的顺序），
+M4 上 20 个测试失败、像素被静默清零；修复后 568 项快速测试全绿（见 `docs/SimdPitfalls.md` K16）。
+这正是 ARM 从「发版冒烟」升级为「日常门禁」的价值：功能测试在 x86 上全绿，错误只在 NEON 分支暴露。
