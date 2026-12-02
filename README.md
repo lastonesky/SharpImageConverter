@@ -4,8 +4,6 @@
 
 一个用 C# 编写的图像处理与格式转换库，尽量减少第三方托管依赖（不使用 `System.Drawing`）。支持 JPEG/PNG/BMP/WebP/GIF/TIFF/ICO 格式的相互转换（AVIF 可识别但暂不读写）。目前主要面向 API 调用；命令行（CLI）已独立为单独项目。
 
-**v1.5 新增**：原生渐进式 JPEG 编码（系数旁路，无第二遍编码）、PNG 灰度/索引色写出与 APNG 动画写入、TIFF/ICO 基础读写、完整 async/CancellationToken API、按调用传入的 `SaveOptions` 与 `ResizeOptions`（消除并发踩踏）、`ImageFrame.FromMemory` 带 stride 的缓冲借入、可查询 EXIF/XMP 元数据层与色彩空间转换、BD-rate 测量台。详见 [CHANGELOG](CHANGELOG.md)。
-
 ## 开发初衷
 
 本库最初是为了解决在生产环境中使用现有 .NET 图像库时遇到的一些实际问题：
@@ -91,7 +89,16 @@
 
 ## What's New / 更新亮点
 
-- 详细更新日志请见 [CHANGELOG](CHANGELOG.md)。
+未发布（相对 v1.4.1）：
+
+- JPEG：原生渐进式编码（系数旁路，FDCT/量化只做一遍）
+- PNG / APNG：灰度、索引色写出与动画写入
+- 新格式：TIFF / ICO 基础读写
+- API：完整 async/CancellationToken、按调用传入 `SaveOptions` / `ResizeOptions`、`ImageFrame.FromMemory` 带 stride 的缓冲借入
+- 元数据与色彩空间：可查询 EXIF/XMP，支持色彩空间转换
+- 工具：BD-rate 测量台
+
+详细更新日志请见 [CHANGELOG](CHANGELOG.md)。
 
 ## 目录结构
 
