@@ -1,5 +1,7 @@
 ## 未发布
 
+## 1.4.1（相对 v1.4.0）
+
 ### ARM：macOS arm64 进入日常门禁，并修复 NEON 查表参数顺序错误
 
 - `.github/workflows/ci.yml` 矩阵加入 `macos-15`(arm64)：每次 push / PR 都在原生 ARM runner 上
