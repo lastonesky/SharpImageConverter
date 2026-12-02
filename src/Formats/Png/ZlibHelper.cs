@@ -6,18 +6,30 @@ using SharpImageConverter.Formats.Png;
 
 namespace SharpImageConverter.Formats.Png;
 
+/// <summary>
+/// 表示 ZlibHelper。
+/// </summary>
 public static class ZlibHelper
 {
+    /// <summary>
+    /// 执行 Decompress 操作。
+    /// </summary>
     public static byte[] Decompress(byte[] data)
     {
         return Decompress(data, 0, data.Length);
     }
 
+    /// <summary>
+    /// 执行 Decompress 操作。
+    /// </summary>
     public static byte[] Decompress(byte[] data, int offset, int count)
     {
         return Decompress(data, offset, count, 0);
     }
 
+    /// <summary>
+    /// 执行 Decompress 操作。
+    /// </summary>
     public static byte[] Decompress(byte[] data, int offset, int count, int expectedDecompressedSize)
     {
         ValidateBufferRange(data, offset, count);
@@ -96,7 +108,7 @@ public static class ZlibHelper
 
         uint adler = 1u;
         int totalRead = 0;
-        
+
         byte[] tempBuffer = ArrayPool<byte>.Shared.Rent(32 * 1024);
         try
         {
@@ -104,7 +116,7 @@ public static class ZlibHelper
             {
                 int read = ds.Read(tempBuffer, 0, tempBuffer.Length);
                 if (read <= 0) break;
-                
+
                 if (totalRead + read > destination.Length)
                     throw new InvalidDataException("Decompressed data exceeds destination size");
 
@@ -119,12 +131,15 @@ public static class ZlibHelper
         }
 
         if (totalRead < destination.Length)
-             throw new InvalidDataException($"Decompressed data size mismatch. Expected {destination.Length}, got {totalRead}");
+            throw new InvalidDataException($"Decompressed data size mismatch. Expected {destination.Length}, got {totalRead}");
 
         if (expectedAdler != adler)
             throw new InvalidDataException($"Adler32 Checksum failed. Expected {expectedAdler:X8}, got {adler:X8}");
     }
 
+    /// <summary>
+    /// 执行 DecompressTo 操作。
+    /// </summary>
     public static void DecompressTo(Stream input, Span<byte> destination)
     {
         using var zs = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
@@ -162,6 +177,9 @@ public static class ZlibHelper
             throw new ArgumentOutOfRangeException(nameof(count));
     }
 
+    /// <summary>
+    /// 执行 Compress 操作。
+    /// </summary>
     public static byte[] Compress(byte[] data)
     {
         using var outMs = new PooledMemoryStream(data.Length + 64);

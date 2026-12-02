@@ -10,16 +10,47 @@ using SharpImageConverter.Core;
 namespace SharpImageConverter.Processing
 {
     /// <summary>
+    /// 缩放路径选项（按调用传入，避免进程级可变开关造成并发踩踏）。
+    /// 未设置的字段回退到 <see cref="ImageProcessingContext"/> 上的静态默认值。
+    /// </summary>
+    public sealed class ResizeOptions
+    {
+        /// <summary>是否允许 VNNI 量化路径；null 表示使用静态默认值。</summary>
+        public bool? UseQuantizedVnni { get; set; }
+
+        /// <summary>双三次缩小时启用 VNNI 的最小输出像素数；null 表示使用静态默认值。</summary>
+        public int? VnniMinPixelsDownscale { get; set; }
+
+        /// <summary>双三次放大时启用 VNNI 的最小输出像素数；null 表示使用静态默认值。</summary>
+        public int? VnniMinPixelsUpscale { get; set; }
+
+        /// <summary>双线性是否允许 VNNI；null 表示使用静态默认值。</summary>
+        public bool? EnableVnniBilinear { get; set; }
+    }
+
+    /// <summary>
     /// 图像处理上下文，提供 resize、灰度等处理方法。
     /// </summary>
     public sealed class ImageProcessingContext
     {
         private readonly Image<Rgb24> _image;
+        private readonly ResizeOptions _resizeOptions;
+
         /// <summary>
         /// 使用指定图像创建处理上下文
         /// </summary>
         /// <param name="image">输入图像（Rgb24）</param>
-        public ImageProcessingContext(Image<Rgb24> image) { _image = image; }
+        /// <param name="resizeOptions">可选的缩放路径选项；null 表示使用静态默认值</param>
+        public ImageProcessingContext(Image<Rgb24> image, ResizeOptions? resizeOptions = null)
+        {
+            _image = image;
+            _resizeOptions = resizeOptions ?? new ResizeOptions();
+        }
+
+        private bool QuantizedVnniEnabled => _resizeOptions.UseQuantizedVnni ?? UseQuantizedVnni;
+        private bool BilinearVnniEnabled => _resizeOptions.EnableVnniBilinear ?? EnableVnniBilinear;
+        private int VnniMinDown => _resizeOptions.VnniMinPixelsDownscale ?? VnniMinPixelsDownscale;
+        private int VnniMinUp => _resizeOptions.VnniMinPixelsUpscale ?? VnniMinPixelsUpscale;
         /// <summary>
         /// 最近邻缩放到指定尺寸
         /// </summary>
@@ -212,7 +243,7 @@ namespace SharpImageConverter.Processing
             int sw = _image.Width, sh = _image.Height;
             if (sw <= 0 || sh <= 0 || width <= 0 || height <= 0) return this;
             if (sw == width && sh == height) return this;
-            if (UseQuantizedVnni && EnableVnniBilinear && AvxVnni.IsSupported) return ResizeBilinearVnni(width, height);
+            if (QuantizedVnniEnabled && BilinearVnniEnabled && AvxVnni.IsSupported) return ResizeBilinearVnni(width, height);
             var src = _image.Buffer;
             // 目标缓冲每个字节都会被覆写，跳过 new byte[] 的无谓清零
             var dst = GC.AllocateUninitializedArray<byte>(width * height * 3);
@@ -559,7 +590,7 @@ namespace SharpImageConverter.Processing
 
             // VNNI 分派必须排在输出缓冲分配之前：它自带目标缓冲，
             // 否则每次调用都会白白分配一个 width*height*3 的缓冲再丢弃（142MP 时是 428MB）。
-            if (UseQuantizedVnni && AvxVnni.IsSupported && VnniWorthFor(sw, sh, width, height))
+            if (QuantizedVnniEnabled && AvxVnni.IsSupported && VnniWorthFor(sw, sh, width, height))
                 return ResizeBicubicVnni(width, height);
 
             var src = _image.Buffer;
@@ -775,6 +806,9 @@ namespace SharpImageConverter.Processing
 
         // 静态开关：开启后 ResizeBicubicOptimized 走 VNNI 量化路径（默认开）。
         // 双线性默认不走 VNNI，见下面的 EnableVnniBilinear。
+        /// <summary>
+        /// 获取或设置 UseQuantizedVnni。
+        /// </summary>
         public static bool UseQuantizedVnni { get; set; } = true;
 
         // ---- VNNI 收益阈值（本机实测标定，可按目标机器调整）----
@@ -790,17 +824,26 @@ namespace SharpImageConverter.Processing
         //
         // 注：早前"双线性 Down 快 2.5x / Up 慢 1.19x"是旧基准（1 次预热 + 7 次中位数）
         //     预热不足造成的假象，已被上述重复测量推翻，不要据此做路由。
+        /// <summary>
+        /// 获取或设置 VnniMinPixelsDownscale。
+        /// </summary>
         public static int VnniMinPixelsDownscale { get; set; } = 1 << 18;   // 0.25 MP
+        /// <summary>
+        /// 获取或设置 VnniMinPixelsUpscale。
+        /// </summary>
         public static int VnniMinPixelsUpscale { get; set; } = 2 << 20;     // 2 MP
 
         // 双线性 VNNI 实测为中性，默认不启用。两条路径逐字节一致（max|Δ|=0），需要时打开。
+        /// <summary>
+        /// 获取或设置 EnableVnniBilinear。
+        /// </summary>
         public static bool EnableVnniBilinear { get; set; } = false;
 
-        private static bool VnniWorthFor(int sw, int sh, int width, int height)
+        private bool VnniWorthFor(int sw, int sh, int width, int height)
         {
             long outPx = (long)width * height;
             long srcPx = (long)sw * sh;
-            return outPx >= (outPx >= srcPx ? VnniMinPixelsUpscale : VnniMinPixelsDownscale);
+            return outPx >= (outPx >= srcPx ? VnniMinUp : VnniMinDown);
         }
 
         // 双三次量化精度：权重放大 2^BicubicWShift，两级相乘后右移 2*BicubicWShift 还原。
@@ -1533,15 +1576,16 @@ namespace SharpImageConverter.Processing
         /// </summary>
         /// <param name="image">输入图像（Rgb24）</param>
         /// <param name="action">处理操作</param>
+        /// <param name="resizeOptions">可选的缩放路径选项</param>
         /// <returns>处理后的新图像（Rgb24）</returns>
-        public static Image<Rgb24> Clone(this Image<Rgb24> image, Action<ImageProcessingContext> action)
+        public static Image<Rgb24> Clone(this Image<Rgb24> image, Action<ImageProcessingContext> action, ResizeOptions? resizeOptions = null)
         {
             var srcBuffer = image.Buffer;
             // 紧接着就要整块覆写，跳过 new byte[] 的无谓清零
             var clonedBuffer = GC.AllocateUninitializedArray<byte>(srcBuffer.Length);
             Buffer.BlockCopy(srcBuffer, 0, clonedBuffer, 0, srcBuffer.Length);
-            var clonedImage = new Image<Rgb24>(image.Width, image.Height, clonedBuffer);
-            var ctx = new ImageProcessingContext(clonedImage);
+            var clonedImage = new Image<Rgb24>(image.Width, image.Height, clonedBuffer, image.Metadata);
+            var ctx = new ImageProcessingContext(clonedImage, resizeOptions);
             action(ctx);
             return clonedImage;
         }
@@ -1551,9 +1595,10 @@ namespace SharpImageConverter.Processing
         /// </summary>
         /// <param name="image">输入图像（Rgb24）</param>
         /// <param name="action">处理操作</param>
-        public static void Mutate(this Image<Rgb24> image, Action<ImageProcessingContext> action)
+        /// <param name="resizeOptions">可选的缩放路径选项</param>
+        public static void Mutate(this Image<Rgb24> image, Action<ImageProcessingContext> action, ResizeOptions? resizeOptions = null)
         {
-            var ctx = new ImageProcessingContext(image);
+            var ctx = new ImageProcessingContext(image, resizeOptions);
             action(ctx);
         }
     }

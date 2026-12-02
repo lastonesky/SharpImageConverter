@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Numerics;
 using SharpImageConverter.Formats.Jpeg;
@@ -332,6 +332,118 @@ namespace SharpImageConverter.Compression
 
             output.WriteByte(0xFF); output.WriteByte(0xD9);
             return output.ToArray();
+        }
+
+        /// <summary>
+        /// 从系数旁路（<see cref="JpegCoefficientSink"/>）直接编码渐进式 JPEG：
+        /// FDCT/量化只做一遍，省掉「先编 baseline、再解析、再转码」的第二遍完整管线。
+        /// </summary>
+        internal static byte[] EncodeFromCoefficients(
+            JpegFrameState state, ComponentState[] components, FrameHeader frame,
+            QuantizationTable[] tables, SharpImageConverter.Metadata.ImageMetadata? metadata)
+        {
+            var scanComponents = new ScanComponent[components.Length];
+            for (int i = 0; i < components.Length; i++)
+                scanComponents[i] = new ScanComponent(components[i].Id, 0, 0);
+            var scan = new ScanHeader(scanComponents, 0, 63, 0, 0);
+
+            var dcFreq = new long[256];
+            CountDc(state, scan, components, dcFreq);
+            var dcTable = JpegEncoder.BuildOptimalHuffmanTable(dcFreq);
+            var dcCodes = BuildCodes(dcTable.Counts, dcTable.Symbols);
+
+            var acFreqs = new long[components.Length][];
+            var acTables = new (byte[] Counts, byte[] Symbols)[components.Length];
+            var acCodes = new HuffCode[components.Length][];
+            for (int ci = 0; ci < components.Length; ci++)
+            {
+                acFreqs[ci] = new long[256];
+                CountAc(frame, components[ci], acFreqs[ci]);
+                acTables[ci] = JpegEncoder.BuildOptimalHuffmanTable(acFreqs[ci]);
+                acCodes[ci] = BuildCodes(acTables[ci].Counts, acTables[ci].Symbols);
+            }
+
+            using var output = new MemoryStream();
+            output.WriteByte(0xFF); output.WriteByte(0xD8); // SOI
+            WriteApp0Jfif(output);
+            if (metadata != null) JpegEncoder.WriteMetadata(output, metadata);
+            byte[] qY = new byte[64], qC = new byte[64];
+            for (int i = 0; i < 64; i++)
+            {
+                qY[i] = (byte)tables[0].Table[i];
+                qC[i] = (byte)tables[1].Table[i];
+            }
+            WriteDqt(output, 0, qY);
+            WriteDqt(output, 1, qC);
+            WriteSof2(output, frame, components);
+
+            WriteDht(output, 0x00, dcTable.Counts, dcTable.Symbols);
+            WriteSos(output, components, ss: 0, se: 0);
+            using (var entropy = new MemoryStream())
+            {
+                using (var writer = new EntropyWriter(entropy))
+                {
+                    EncodeDc(writer, state, scan, components, dcCodes);
+                    writer.AlignToByte();
+                }
+                output.Write(entropy.GetBuffer(), 0, (int)entropy.Length);
+            }
+
+            for (int ci = 0; ci < components.Length; ci++)
+            {
+                WriteDht(output, 0x10, acTables[ci].Counts, acTables[ci].Symbols);
+                WriteSos(output, [components[ci]], ss: 1, se: 63);
+                using var entropy = new MemoryStream();
+                using (var writer = new EntropyWriter(entropy))
+                {
+                    EncodeAc(writer, frame, components[ci], acCodes[ci]);
+                    writer.AlignToByte();
+                }
+                output.Write(entropy.GetBuffer(), 0, (int)entropy.Length);
+            }
+
+            output.WriteByte(0xFF); output.WriteByte(0xD9); // EOI
+            return output.ToArray();
+        }
+
+        private static void WriteApp0Jfif(Stream s)
+        {
+            byte[] data = [0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
+            s.WriteByte(0xFF); s.WriteByte(0xE0);
+            s.WriteByte(0x00); s.WriteByte((byte)(2 + data.Length));
+            s.Write(data);
+        }
+
+        private static void WriteDqt(Stream s, byte id, byte[] tableNatural)
+        {
+            s.WriteByte(0xFF); s.WriteByte(0xDB);
+            s.WriteByte(0x00); s.WriteByte(67);
+            s.WriteByte(id);
+            // DQT 段按 zigzag 顺序存储，与 JpegEncoder.WriteDqt 保持一致
+            for (int i = 0; i < 64; i++)
+                s.WriteByte(tableNatural[JpegConstants.ZigZag[i]]);
+        }
+
+        private static void WriteSof2(Stream s, FrameHeader frame, ComponentState[] components)
+        {
+            int len = 8 + 3 * components.Length;
+            s.WriteByte(0xFF); s.WriteByte(0xC2);
+            s.WriteByte((byte)(len >> 8)); s.WriteByte((byte)len);
+            s.WriteByte(8);
+            WriteU16Be(s, (ushort)frame.Height);
+            WriteU16Be(s, (ushort)frame.Width);
+            s.WriteByte((byte)components.Length);
+            foreach (var c in components)
+            {
+                s.WriteByte(c.Id);
+                s.WriteByte((byte)((c.H << 4) | c.V));
+                s.WriteByte((byte)c.QuantTableId);
+            }
+        }
+
+        private static void WriteU16Be(Stream s, ushort v)
+        {
+            s.WriteByte((byte)(v >> 8)); s.WriteByte((byte)v);
         }
 
         private static void WriteDht(Stream output, byte tcTh, byte[] counts, byte[] symbols)

@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using SharpImageConverter.Core;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -77,7 +77,7 @@ internal static class SimdJpegPipeline
         Vector128<int> i6h = Vector128.WidenUpper(v6);
         Vector128<int> i7l = Vector128.WidenLower(v7);
         Vector128<int> i7h = Vector128.WidenUpper(v7);
-        
+
         Idct8Core32Pass(ref i0l, ref i1l, ref i2l, ref i3l, ref i4l, ref i5l, ref i6l, ref i7l, PassShift, half);
         Idct8Core32Pass(ref i0h, ref i1h, ref i2h, ref i3h, ref i4h, ref i5h, ref i6h, ref i7h, PassShift, half);
 
@@ -91,13 +91,13 @@ internal static class SimdJpegPipeline
         v7 = Vector128.Narrow(i7l, i7h);
     }
 
-    
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Idct8Core32Pass(ref Vector128<int> v0, ref Vector128<int> v1, ref Vector128<int> v2, ref Vector128<int> v3,
                                          ref Vector128<int> v4, ref Vector128<int> v5, ref Vector128<int> v6, ref Vector128<int> v7,
                                          int PassShift, Vector128<int> half)
     {
-        Vector128<int> tmp0 = (v0 + v4) << ConstBits;        
+        Vector128<int> tmp0 = (v0 + v4) << ConstBits;
         Vector128<int> tmp1 = (v0 - v4) << ConstBits;
 
         Vector128<int> z1 = (v2 + v6) * Fix_0_541196100;
@@ -144,7 +144,7 @@ internal static class SimdJpegPipeline
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Descale32Pass(Vector128<int> v,int PassShift, Vector128<int> half)
+    private static Vector128<int> Descale32Pass(Vector128<int> v, int PassShift, Vector128<int> half)
     {
         return (v + half) >> PassShift;
     }
@@ -286,7 +286,7 @@ internal static class SimdJpegPipeline
 
         // 转换左边 8 个像素，直接传入当前行的起始指针
         ConvertRowYCbCrToRgb(yL, cbL, crL, pRowDest);
-        
+
         // 转换右边 8 个像素，指针向后偏移 8 个像素的 RGB 长度（8 * 3 = 24 字节）
         ConvertRowYCbCrToRgb(yR, cbR, crR, pRowDest + 24);
     }
@@ -294,8 +294,14 @@ internal static class SimdJpegPipeline
     /// <summary>从 Block8x8Vectors 取第 i 行（0..7）。</summary>
     internal static Vector128<short> GetRow(in Block8x8Vectors b, int i) => i switch
     {
-        0 => b.V0, 1 => b.V1, 2 => b.V2, 3 => b.V3,
-        4 => b.V4, 5 => b.V5, 6 => b.V6, _ => b.V7,
+        0 => b.V0,
+        1 => b.V1,
+        2 => b.V2,
+        3 => b.V3,
+        4 => b.V4,
+        5 => b.V5,
+        6 => b.V6,
+        _ => b.V7,
     };
 
     private static readonly Vector128<short> LevelShift128 = Vector128.Create((short)128);

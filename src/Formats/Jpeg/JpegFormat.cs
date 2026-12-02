@@ -6,11 +6,23 @@ using SharpImageConverter.Core;
 namespace SharpImageConverter.Formats
 {
 
+    /// <summary>
+    /// 表示 JpegFormat。
+    /// </summary>
     public sealed class JpegFormat : IImageFormat
     {
         private static readonly string[] s_extensions = [".jpg", ".jpeg"];
+        /// <summary>
+        /// 获取或设置 Name。
+        /// </summary>
         public string Name => "JPEG";
+        /// <summary>
+        /// 获取或设置 Extensions。
+        /// </summary>
         public string[] Extensions => (string[])s_extensions.Clone();
+        /// <summary>
+        /// 指示是否 IsMatch。
+        /// </summary>
         public bool IsMatch(Stream s)
         {
             long origin = 0;

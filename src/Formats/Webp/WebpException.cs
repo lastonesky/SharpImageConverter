@@ -5,10 +5,19 @@ namespace SharpImageConverter.Formats.Webp;
 /// </summary>
 public class WebpException : Exception
 {
+    /// <summary>
+    /// 执行 WebpException 操作。
+    /// </summary>
     public WebpException() { }
 
+    /// <summary>
+    /// 执行 WebpException 操作。
+    /// </summary>
     public WebpException(string message) : base(message) { }
 
+    /// <summary>
+    /// 执行 WebpException 操作。
+    /// </summary>
     public WebpException(string message, Exception innerException) : base(message, innerException) { }
 }
 
@@ -17,8 +26,14 @@ public class WebpException : Exception
 /// </summary>
 public class WebpContainerException : WebpException
 {
+    /// <summary>
+    /// 执行 WebpContainerException 操作。
+    /// </summary>
     public WebpContainerException() { }
 
+    /// <summary>
+    /// 执行 WebpContainerException 操作。
+    /// </summary>
     public WebpContainerException(string message) : base(message) { }
 }
 
@@ -27,8 +42,14 @@ public class WebpContainerException : WebpException
 /// </summary>
 public class WebpBitstreamException : WebpException
 {
+    /// <summary>
+    /// 执行 WebpBitstreamException 操作。
+    /// </summary>
     public WebpBitstreamException() { }
 
+    /// <summary>
+    /// 执行 WebpBitstreamException 操作。
+    /// </summary>
     public WebpBitstreamException(string message) : base(message) { }
 }
 
@@ -37,7 +58,13 @@ public class WebpBitstreamException : WebpException
 /// </summary>
 public class WebpUnsupportedException : WebpException
 {
+    /// <summary>
+    /// 执行 WebpUnsupportedException 操作。
+    /// </summary>
     public WebpUnsupportedException() { }
 
+    /// <summary>
+    /// 执行 WebpUnsupportedException 操作。
+    /// </summary>
     public WebpUnsupportedException(string message) : base(message) { }
 }

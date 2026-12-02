@@ -184,104 +184,104 @@ namespace SharpImageConverter.Formats.Png
             switch (_colorType)
             {
                 case 0:
-                {
-                    int t = _transparentGray;
-                    for (int x = 0; x < Width; x++)
                     {
-                        int raw = sampleBytes == 2
-                            ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(x * 2, 2))
-                            : _current[x];
-                        byte gray = (byte)((raw & sampleMask) >> shift);
-                        int d = x * Channels;
-                        destination[d] = gray;
-                        destination[d + 1] = gray;
-                        destination[d + 2] = gray;
-                        if (alpha) destination[d + 3] = (byte)(raw == t ? 0 : 255);
+                        int t = _transparentGray;
+                        for (int x = 0; x < Width; x++)
+                        {
+                            int raw = sampleBytes == 2
+                                ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(x * 2, 2))
+                                : _current[x];
+                            byte gray = (byte)((raw & sampleMask) >> shift);
+                            int d = x * Channels;
+                            destination[d] = gray;
+                            destination[d + 1] = gray;
+                            destination[d + 2] = gray;
+                            if (alpha) destination[d + 3] = (byte)(raw == t ? 0 : 255);
+                        }
+                        break;
                     }
-                    break;
-                }
                 case 2:
-                {
-                    for (int x = 0; x < Width; x++)
                     {
-                        int s = x * _rawBpp;
-                        int rRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s, 2)) : _current[s];
-                        int gRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 2, 2)) : _current[s + 1];
-                        int bRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 4, 2)) : _current[s + 2];
-                        int d = x * Channels;
-                        destination[d] = (byte)((rRaw & sampleMask) >> shift);
-                        destination[d + 1] = (byte)((gRaw & sampleMask) >> shift);
-                        destination[d + 2] = (byte)((bRaw & sampleMask) >> shift);
-                        if (alpha)
+                        for (int x = 0; x < Width; x++)
                         {
-                            bool transparent = _hasTransparencyChunk
-                                && rRaw == _transparentR && gRaw == _transparentG && bRaw == _transparentB;
-                            destination[d + 3] = (byte)(transparent ? 0 : 255);
+                            int s = x * _rawBpp;
+                            int rRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s, 2)) : _current[s];
+                            int gRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 2, 2)) : _current[s + 1];
+                            int bRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 4, 2)) : _current[s + 2];
+                            int d = x * Channels;
+                            destination[d] = (byte)((rRaw & sampleMask) >> shift);
+                            destination[d + 1] = (byte)((gRaw & sampleMask) >> shift);
+                            destination[d + 2] = (byte)((bRaw & sampleMask) >> shift);
+                            if (alpha)
+                            {
+                                bool transparent = _hasTransparencyChunk
+                                    && rRaw == _transparentR && gRaw == _transparentG && bRaw == _transparentB;
+                                destination[d + 3] = (byte)(transparent ? 0 : 255);
+                            }
                         }
+                        break;
                     }
-                    break;
-                }
                 case 3:
-                {
-                    byte[] palette = _palette!;
-                    byte[]? paletteAlpha = _paletteAlpha;
-                    int colors = palette.Length / 3;
-                    for (int x = 0; x < Width; x++)
                     {
-                        int index = _current[x];
-                        if (index >= colors) index = 0;
-                        int d = x * Channels;
-                        destination[d] = palette[index * 3];
-                        destination[d + 1] = palette[index * 3 + 1];
-                        destination[d + 2] = palette[index * 3 + 2];
-                        if (alpha)
+                        byte[] palette = _palette!;
+                        byte[]? paletteAlpha = _paletteAlpha;
+                        int colors = palette.Length / 3;
+                        for (int x = 0; x < Width; x++)
                         {
-                            destination[d + 3] = paletteAlpha != null && index < paletteAlpha.Length
-                                ? paletteAlpha[index]
-                                : (byte)255;
+                            int index = _current[x];
+                            if (index >= colors) index = 0;
+                            int d = x * Channels;
+                            destination[d] = palette[index * 3];
+                            destination[d + 1] = palette[index * 3 + 1];
+                            destination[d + 2] = palette[index * 3 + 2];
+                            if (alpha)
+                            {
+                                destination[d + 3] = paletteAlpha != null && index < paletteAlpha.Length
+                                    ? paletteAlpha[index]
+                                    : (byte)255;
+                            }
                         }
+                        break;
                     }
-                    break;
-                }
                 case 4:
-                {
-                    for (int x = 0; x < Width; x++)
                     {
-                        int s = x * _rawBpp;
-                        int grayRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s, 2)) : _current[s];
-                        int aRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 2, 2)) : _current[s + 1];
-                        byte gray = (byte)((grayRaw & sampleMask) >> shift);
-                        int d = x * Channels;
-                        destination[d] = gray;
-                        destination[d + 1] = gray;
-                        destination[d + 2] = gray;
-                        if (alpha) destination[d + 3] = (byte)((aRaw & sampleMask) >> shift);
+                        for (int x = 0; x < Width; x++)
+                        {
+                            int s = x * _rawBpp;
+                            int grayRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s, 2)) : _current[s];
+                            int aRaw = sampleBytes == 2 ? BinaryPrimitives.ReadUInt16BigEndian(_current.AsSpan(s + 2, 2)) : _current[s + 1];
+                            byte gray = (byte)((grayRaw & sampleMask) >> shift);
+                            int d = x * Channels;
+                            destination[d] = gray;
+                            destination[d + 1] = gray;
+                            destination[d + 2] = gray;
+                            if (alpha) destination[d + 3] = (byte)((aRaw & sampleMask) >> shift);
+                        }
+                        break;
                     }
-                    break;
-                }
                 default: // 6
-                {
-                    for (int x = 0; x < Width; x++)
                     {
-                        int s = x * _rawBpp;
-                        int d = x * Channels;
-                        if (sampleBytes == 2)
+                        for (int x = 0; x < Width; x++)
                         {
-                            destination[d] = _current[s];
-                            destination[d + 1] = _current[s + 2];
-                            destination[d + 2] = _current[s + 4];
-                            if (alpha) destination[d + 3] = _current[s + 6];
+                            int s = x * _rawBpp;
+                            int d = x * Channels;
+                            if (sampleBytes == 2)
+                            {
+                                destination[d] = _current[s];
+                                destination[d + 1] = _current[s + 2];
+                                destination[d + 2] = _current[s + 4];
+                                if (alpha) destination[d + 3] = _current[s + 6];
+                            }
+                            else
+                            {
+                                destination[d] = _current[s];
+                                destination[d + 1] = _current[s + 1];
+                                destination[d + 2] = _current[s + 2];
+                                if (alpha) destination[d + 3] = _current[s + 3];
+                            }
                         }
-                        else
-                        {
-                            destination[d] = _current[s];
-                            destination[d + 1] = _current[s + 1];
-                            destination[d + 2] = _current[s + 2];
-                            if (alpha) destination[d + 3] = _current[s + 3];
-                        }
+                        break;
                     }
-                    break;
-                }
             }
         }
 

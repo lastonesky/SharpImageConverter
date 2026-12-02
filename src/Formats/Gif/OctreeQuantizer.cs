@@ -103,6 +103,9 @@ public sealed class OctreeQuantizer
     /// </remarks>
     private int _maxColors = MaxColors;
 
+    /// <summary>
+    /// 执行 OctreeQuantizer 操作。
+    /// </summary>
     public OctreeQuantizer()
     {
         for (int i = 0; i < Bits; i++)

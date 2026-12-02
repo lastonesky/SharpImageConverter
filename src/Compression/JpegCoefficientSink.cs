@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using SharpImageConverter.Formats.Jpeg;
 
 namespace SharpImageConverter.Compression;
@@ -110,6 +110,15 @@ internal sealed class JpegCoefficientSink : IMcuCoefficientSink, IDisposable
             cursor += 64;
         }
     }
+
+    /// <summary>供原生渐进式编码复用的已填充系数状态。</summary>
+    internal JpegFrameState FrameState => state;
+    /// <summary>供原生渐进式编码复用的分量平面。</summary>
+    internal ComponentState[] Components => components;
+    /// <summary>供原生渐进式编码复用的帧头。</summary>
+    internal FrameHeader Header => frame;
+    /// <summary>供原生渐进式编码复用的量化表。</summary>
+    internal QuantizationTable[] QuantTables => tables;
 
     /// <summary>
     /// 用当前收到的系数重建 RGB24（走与正常解码相同的 SIMD 重建路径）。

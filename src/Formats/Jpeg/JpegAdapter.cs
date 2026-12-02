@@ -2,14 +2,24 @@ using SharpImageConverter.Core;
 using SharpImageConverter;
 
 namespace SharpImageConverter.Formats.Jpeg;
+
+/// <summary>
+/// 表示 JpegDecoderAdapter。
+/// </summary>
 public sealed class JpegDecoderAdapter : IImageDecoder
 {
+    /// <summary>
+    /// 执行 DecodeRgb24 操作。
+    /// </summary>
     public Image<Rgb24> DecodeRgb24(string path)
     {
         using var fs = File.OpenRead(path);
         return DecodeRgb24(fs);
     }
 
+    /// <summary>
+    /// 执行 DecodeRgb24 操作。
+    /// </summary>
     public Image<Rgb24> DecodeRgb24(Stream stream)
     {
         var frame = ImageFrame.LoadJpeg(stream);
@@ -17,18 +27,39 @@ public sealed class JpegDecoderAdapter : IImageDecoder
     }
 }
 
+/// <summary>
+/// 表示 JpegEncoderAdapter。
+/// </summary>
 public sealed class JpegEncoderAdapter : IImageEncoder
 {
+    /// <summary>
+    /// 获取或设置 Quality。
+    /// </summary>
     public int Quality { get; set; } = 75;
+    /// <summary>
+    /// 获取或设置 Subsample420。
+    /// </summary>
     public bool Subsample420 { get; set; } = true;
+    /// <summary>
+    /// 获取或设置 KeepMetadata。
+    /// </summary>
     public bool KeepMetadata { get; set; } = true;
+    /// <summary>
+    /// 获取或设置 EnableDiagnostics。
+    /// </summary>
     public bool EnableDiagnostics { get; set; }
 
+    /// <summary>
+    /// 执行 EncodeRgb24 操作。
+    /// </summary>
     public void EncodeRgb24(string path, Image<Rgb24> image)
     {
         JpegEncoder.Encode(image, path, CurrentOptions());
     }
 
+    /// <summary>
+    /// 执行 EncodeRgb24 操作。
+    /// </summary>
     public void EncodeRgb24(Stream stream, Image<Rgb24> image)
     {
         JpegEncoder.Encode(image, stream, CurrentOptions());

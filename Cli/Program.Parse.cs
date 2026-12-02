@@ -1,4 +1,4 @@
-﻿using SharpImageConverter.Processing;
+using SharpImageConverter.Processing;
 using SharpImageConverter.Formats.Jpeg;
 
 namespace SharpImageConverter;

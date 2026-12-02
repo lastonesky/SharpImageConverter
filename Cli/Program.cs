@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -56,8 +56,24 @@ sealed partial class Program
     /// <summary>用法错误（未知参数、缺少输入路径、输入不存在）。</summary>
     const int ExitUsage = 2;
 
+    /// <summary>
+    /// Ctrl+C 取消源：控制台收到中断时置位，批处理在文件边界检查。
+    /// </summary>
+    static readonly CancellationTokenSource CancelSource = new();
+
     static int Main(string[] args)
     {
+        Console.CancelKeyPress += (_, e) =>
+        {
+            // 不立即终止进程：让当前文件的原子写完成，再在下一个文件边界退出。
+            e.Cancel = true;
+            if (!CancelSource.IsCancellationRequested)
+            {
+                CancelSource.Cancel();
+                Console.Error.WriteLine("\n收到中断，将在当前文件处理完后停止…");
+            }
+        };
+
         if (args.Length < 1)
         {
             PrintUsage();
@@ -86,6 +102,11 @@ sealed partial class Program
                 args[0] = stdio.StageInput();
             }
             return Run(args, stdio);
+        }
+        catch (OperationCanceledException) when (CancelSource.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("已取消，未处理完的文件保持不变。");
+            return ExitFailure;
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or IOException)
         {

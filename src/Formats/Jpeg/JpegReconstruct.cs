@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using SharpImageConverter.Core;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;

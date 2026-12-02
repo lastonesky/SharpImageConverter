@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using SharpImageConverter;
 using SharpImageConverter.Formats.Jpeg;

@@ -51,6 +51,9 @@ public sealed class Quantizer : IDisposable
         public int vol;
     }
 
+    /// <summary>
+    /// 执行 Quantizer 操作。
+    /// </summary>
     public Quantizer()
     {
         _vwt = ArrayPool<long>.Shared.Rent(HistogramVolume);
@@ -479,6 +482,9 @@ public sealed class Quantizer : IDisposable
         return indices;
     }
 
+    /// <summary>
+    /// 执行 Dispose 操作。
+    /// </summary>
     public void Dispose()
     {
         ArrayPool<long>.Shared.Return(_vwt);

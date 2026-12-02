@@ -17,7 +17,7 @@ namespace SharpImageConverter.Formats.Gif
         private readonly byte[] _blockBuffer = new byte[256];
         private int _blockLength;
         private int _blockIndex;
-        
+
         private int _bitBuffer;
         private int _bitCount;
 
@@ -225,12 +225,12 @@ namespace SharpImageConverter.Formats.Gif
             // Flush remaining sub-blocks
             while (true)
             {
-                 int len = _stream.ReadByte();
-                 if (len <= 0) break;
-                 if (_stream.CanSeek)
+                int len = _stream.ReadByte();
+                if (len <= 0) break;
+                if (_stream.CanSeek)
                     _stream.Seek(len, SeekOrigin.Current);
-                 else
-                 {
+                else
+                {
                     byte[] skipBuffer = ArrayPool<byte>.Shared.Rent(Math.Min(len, 256));
                     try
                     {
@@ -247,7 +247,7 @@ namespace SharpImageConverter.Formats.Gif
                     {
                         ArrayPool<byte>.Shared.Return(skipBuffer);
                     }
-                 }
+                }
             }
         }
 

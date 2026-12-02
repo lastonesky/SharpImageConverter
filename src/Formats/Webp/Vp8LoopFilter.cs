@@ -338,10 +338,14 @@ internal static class Vp8LoopFilter
         Transpose8x8(ref a, ref middle, ref c, ref d);
         Taps8 t = new()
         {
-            P3 = Vector128.WidenLower(a).AsInt16(), P2 = Vector128.WidenUpper(a).AsInt16(),
-            P1 = Vector128.WidenLower(middle).AsInt16(), P0 = Vector128.WidenUpper(middle).AsInt16(),
-            Q0 = Vector128.WidenLower(c).AsInt16(), Q1 = Vector128.WidenUpper(c).AsInt16(),
-            Q2 = Vector128.WidenLower(d).AsInt16(), Q3 = Vector128.WidenUpper(d).AsInt16()
+            P3 = Vector128.WidenLower(a).AsInt16(),
+            P2 = Vector128.WidenUpper(a).AsInt16(),
+            P1 = Vector128.WidenLower(middle).AsInt16(),
+            P0 = Vector128.WidenUpper(middle).AsInt16(),
+            Q0 = Vector128.WidenLower(c).AsInt16(),
+            Q1 = Vector128.WidenUpper(c).AsInt16(),
+            Q2 = Vector128.WidenLower(d).AsInt16(),
+            Q3 = Vector128.WidenUpper(d).AsInt16()
         };
         ApplyFilter(in t, thresh2, ithresh, hevThresh, taps, out Taps8 r);
         a = Vector128.Narrow(r.P3.AsUInt16(), r.P2.AsUInt16());

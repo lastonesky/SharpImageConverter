@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using SharpImageConverter.Core;
 using SharpImageConverter.Formats.Bmp;
@@ -99,6 +100,31 @@ namespace SharpImageConverter.Compression
                             ? Core.ImageInfo.UnsupportedMessage(sourceKind)
                             : $"不支持的图片格式（当前支持 {Core.ImageInfo.SupportedFormatList}）");
             }
+        }
+
+        /// <summary>
+        /// 异步优化单张图片。
+        /// </summary>
+        /// <remarks>
+        /// 各格式优化器是 CPU 密集的二分搜索循环，这里把整个优化搬到线程池执行，
+        /// 避免阻塞调用方线程。取消是协作式的：调用时和任务开始执行前各检查一次；
+        /// 已进入搜索循环后不会强行中断（底层优化器尚未逐迭代检查 token）。
+        /// </remarks>
+        public static Task<OptimizationResult> OptimizeAsync(
+            string inputPath,
+            string? outputPath = null,
+            OptimizeOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(inputPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            var snapshot = OptimizeOptions.Normalize(options);
+            return Task.Run(() =>
+            {
+                // 任务排队期间可能已被取消；进入 CPU 密集区前再检查一次。
+                cancellationToken.ThrowIfCancellationRequested();
+                return Optimize(inputPath, outputPath, snapshot);
+            }, cancellationToken);
         }
 
         /// <summary>
@@ -1064,20 +1090,20 @@ namespace SharpImageConverter.Compression
                         new JpegEncoderOptions(90, subsample420: true, keepMetadata: false, enableDiagnostics: false));
                     break;
                 case ".png":
-                {
-                    var img = Configuration.Default.LoadRgba32(inputPath);
-                    if (IsOpaque(img.Buffer))
                     {
-                        var rgb = new byte[img.Width * img.Height * 3];
-                        SimdHelper.PackRgbaToRgb(img.Buffer, rgb);
-                        PngWriter.Write(ms, img.Width, img.Height, rgb);
+                        var img = Configuration.Default.LoadRgba32(inputPath);
+                        if (IsOpaque(img.Buffer))
+                        {
+                            var rgb = new byte[img.Width * img.Height * 3];
+                            SimdHelper.PackRgbaToRgb(img.Buffer, rgb);
+                            PngWriter.Write(ms, img.Width, img.Height, rgb);
+                        }
+                        else
+                        {
+                            PngWriter.WriteRgba(ms, img.Width, img.Height, img.Buffer);
+                        }
+                        break;
                     }
-                    else
-                    {
-                        PngWriter.WriteRgba(ms, img.Width, img.Height, img.Buffer);
-                    }
-                    break;
-                }
                 case ".webp":
                     new WebpEncoderAdapterRgba { Quality = 90 }.EncodeRgba32(ms, Configuration.Default.LoadRgba32(inputPath));
                     break;
@@ -1085,11 +1111,11 @@ namespace SharpImageConverter.Compression
                     new GifEncoderAdapter().EncodeRgb24(ms, Configuration.Default.LoadRgb24(inputPath));
                     break;
                 case ".bmp":
-                {
-                    var rgb = LoadCompositedRgb24(inputPath, options, out _);
-                    BmpWriter.Write24(ms, rgb.Width, rgb.Height, rgb.Buffer);
-                    break;
-                }
+                    {
+                        var rgb = LoadCompositedRgb24(inputPath, options, out _);
+                        BmpWriter.Write24(ms, rgb.Width, rgb.Height, rgb.Buffer);
+                        break;
+                    }
                 default:
                     throw new NotSupportedException($"不支持的目标格式: {ext}");
             }

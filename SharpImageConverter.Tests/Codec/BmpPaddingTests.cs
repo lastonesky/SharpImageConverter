@@ -129,7 +129,7 @@ namespace SharpImageConverter.Tests
             // Pixel (1,1): R=31,G=31,B=31 -> 0x7FFF
             // File row 0 (image row 1): pixels (0,1), (1,1)
             // File row 1 (image row 0): pixels (0,0), (1,0)
-            ushort[] pixels = [0x001F, 0x7FFF, 0x7C00, 0x03E0]; 
+            ushort[] pixels = [0x001F, 0x7FFF, 0x7C00, 0x03E0];
             MemoryMarshal.AsBytes(pixels.AsSpan()).CopyTo(bmp.AsSpan(dataOffset));
 
             using var ms = new MemoryStream(bmp);

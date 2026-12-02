@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
@@ -30,12 +30,18 @@ public static class BmpWriter
     private static readonly Vector128<byte> ShuffleRgbToBgr =
         Vector128.Create((byte)2, 1, 0, 5, 4, 3, 8, 7, 6, 11, 10, 9, 0, 0, 0, 0);
 
+    /// <summary>
+    /// 执行 Write8 操作。
+    /// </summary>
     public static void Write8(string path, int width, int height, byte[] gray)
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.SequentialScan);
         Write8(fs, width, height, gray);
     }
 
+    /// <summary>
+    /// 执行 Write8 操作。
+    /// </summary>
     public static void Write8(Stream stream, int width, int height, byte[] gray)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -54,7 +60,7 @@ public static class BmpWriter
 
         // Header
         Span<byte> header = stackalloc byte[FileHeaderSize + InfoHeaderSize];
-        
+
         // File Header
         header[0] = (byte)'B';
         header[1] = (byte)'M';
@@ -199,7 +205,7 @@ public static class BmpWriter
         }
 
         Span<byte> header = stackalloc byte[FileHeaderSize + InfoHeaderSize];
-        
+
         // File Header
         header[0] = (byte)'B';
         header[1] = (byte)'M';
@@ -220,7 +226,7 @@ public static class BmpWriter
         BinaryPrimitives.WriteInt32LittleEndian(header.Slice(42), pelsPerMeterY);
         BinaryPrimitives.WriteInt32LittleEndian(header.Slice(46), 0);
         BinaryPrimitives.WriteInt32LittleEndian(header.Slice(50), 0);
-        
+
         stream.Write(header);
 
         int padding = rowStride - srcRowSize;

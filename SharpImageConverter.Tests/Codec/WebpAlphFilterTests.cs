@@ -29,12 +29,12 @@ public class WebpAlphFilterTests
         var alpha = new byte[w * h];
         var rnd = new Random(20261103 + filter);
         for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-        {
-            // 混合平坦块、渐变与随机跳变，覆盖行首/列首的退化分支
-            int v = ((x / 7 + y / 5) % 3 == 0) ? (x * 2 + y) & 0xFF : rnd.Next(256);
-            alpha[y * w + x] = (byte)v;
-        }
+            for (int x = 0; x < w; x++)
+            {
+                // 混合平坦块、渐变与随机跳变，覆盖行首/列首的退化分支
+                int v = ((x / 7 + y / 5) % 3 == 0) ? (x * 2 + y) & 0xFF : rnd.Next(256);
+                alpha[y * w + x] = (byte)v;
+            }
 
         var ours = new byte[alpha.Length];
         AlphEncoder.ApplyFilter(alpha, ours, w, h, filter);
@@ -61,8 +61,8 @@ public class WebpAlphFilterTests
         // 2 色（0/255）条纹：≤16 色 ⇒ none
         var twoColor = new byte[w * h];
         for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-            twoColor[y * w + x] = (byte)((x / 8) % 2 == 0 ? 0 : 255);
+            for (int x = 0; x < w; x++)
+                twoColor[y * w + x] = (byte)((x / 8) % 2 == 0 ? 0 : 255);
         Assert.Equal(0, (AlphEncoder.Encode(twoColor, w, h)[0] >> 2) & 0x03);
 
         // 柔和径向渐变（alpha 遮罩的典型形态）：>16 色且未小到触发「不值得试排」的闸门，
@@ -70,12 +70,12 @@ public class WebpAlphFilterTests
         const int rw = 256, rh = 256;
         var radial = new byte[rw * rh];
         for (int y = 0; y < rh; y++)
-        for (int x = 0; x < rw; x++)
-        {
-            double dx = x - rw / 2.0, dy = y - rh / 2.0;
-            int v = (int)(255 - Math.Sqrt(dx * dx + dy * dy) * 1.4);
-            radial[y * rw + x] = (byte)Math.Clamp(v, 0, 255);
-        }
+            for (int x = 0; x < rw; x++)
+            {
+                double dx = x - rw / 2.0, dy = y - rh / 2.0;
+                int v = (int)(255 - Math.Sqrt(dx * dx + dy * dy) * 1.4);
+                radial[y * rw + x] = (byte)Math.Clamp(v, 0, 255);
+            }
         var auto = AlphEncoder.Encode(radial, rw, rh);
         var none = AlphEncoder.Encode(radial, rw, rh, 0);
         Assert.True(auto.Length < none.Length,

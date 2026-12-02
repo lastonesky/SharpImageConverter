@@ -109,7 +109,7 @@ internal sealed class CliReporter
             Files = _files,
         };
 
-        Console.WriteLine(JsonSerializer.Serialize(payload, CliJson.Options));
+        Console.WriteLine(JsonSerializer.Serialize(payload, CliJson.RunReportInfo));
     }
 }
 
@@ -211,10 +211,21 @@ internal sealed class CliFileResult
 /// </summary>
 internal static class CliJson
 {
+    // 源生成的类型信息：避免 JsonSerializer.Serialize(object, options) 的反射/动态代码路径，
+    // 让 CLI 在 PublishAot 下不再报 IL2026 / IL3050。
     public static JsonSerializerOptions Options { get; } = new()
     {
+        TypeInfoResolver = CliJsonContext.Default,
         WriteIndented = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    public static System.Text.Json.Serialization.Metadata.JsonTypeInfo<CliRunReport> RunReportInfo { get; } =
+        (System.Text.Json.Serialization.Metadata.JsonTypeInfo<CliRunReport>)Options.GetTypeInfo(typeof(CliRunReport));
+}
+
+[JsonSerializable(typeof(CliRunReport))]
+internal sealed partial class CliJsonContext : JsonSerializerContext
+{
 }

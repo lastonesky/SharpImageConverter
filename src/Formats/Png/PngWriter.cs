@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
@@ -31,6 +31,9 @@ public enum PngFilterMode
 public static class PngWriter
 {
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    /// <summary>APNG 写入器复用的 PNG 签名。</summary>
+    internal static byte[] Signature => PngSignature;
     private static readonly byte[] TypeIHDR = [(byte)'I', (byte)'H', (byte)'D', (byte)'R'];
     private static readonly byte[] TypeIDAT = [(byte)'I', (byte)'D', (byte)'A', (byte)'T'];
     private static readonly byte[] TypeIEND = [(byte)'I', (byte)'E', (byte)'N', (byte)'D'];
@@ -40,6 +43,9 @@ public static class PngWriter
     private static readonly byte[] TypeICCP = [(byte)'i', (byte)'C', (byte)'C', (byte)'P'];
     private static readonly byte[] TypeSRGB = [(byte)'s', (byte)'R', (byte)'G', (byte)'B'];
 
+    /// <summary>
+    /// 执行 WriteGray 操作。
+    /// </summary>
     public static void WriteGray(string path, int width, int height, byte[] gray, ImageMetadata? metadata = null)
     {
         using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
@@ -48,6 +54,9 @@ public static class PngWriter
         }
     }
 
+    /// <summary>
+    /// 执行 WriteGray 操作。
+    /// </summary>
     public static void WriteGray(Stream stream, int width, int height, byte[] gray, ImageMetadata? metadata = null)
         => WriteGray(stream, width, height, gray, metadata, PngFilterMode.Up, CompressionLevel.Optimal);
 
@@ -360,6 +369,33 @@ public static class PngWriter
     }
 
     /// <summary>
+    /// 按指定滤波策略生成扫描行并做 zlib 压缩，返回压缩后的字节（供 APNG 的 fdAT 复用）。
+    /// </summary>
+    internal static byte[] CompressScanlines(byte[] src, int width, int height, int bytesPerPixel, PngFilterMode filter, CompressionLevel level)
+    {
+        int stride = width * bytesPerPixel;
+        int rawSize = (stride + 1) * height;
+        using var ms = new PooledMemoryStream(rawSize);
+        ZlibHelper.CompressRaw(s =>
+        {
+            switch (filter)
+            {
+                case PngFilterMode.Adaptive:
+                    PngAdaptiveFilter.WriteFiltered(s, src, width, height, bytesPerPixel);
+                    break;
+                case PngFilterMode.None:
+                    WriteUnfilteredScanlines(s, src, width, height, bytesPerPixel);
+                    break;
+                default:
+                    WriteUpFilteredScanlines(s, src, width, height, bytesPerPixel);
+                    break;
+            }
+        }, ms, level);
+        ArraySegment<byte> segment = ms.GetBuffer();
+        return segment.AsSpan().ToArray();
+    }
+
+    /// <summary>
     /// 打包并写出 IDAT：按指定滤波策略生成扫描行，再做 zlib 压缩。
     /// </summary>
     private static void WriteIdat(Stream stream, byte[] src, int width, int height, int bytesPerPixel, PngFilterMode filter, CompressionLevel level)
@@ -418,7 +454,7 @@ public static class PngWriter
         WriteChunk(s, type, data, 0, data.Length);
     }
 
-    private static void WriteChunk(Stream s, byte[] type, byte[] data, int offset, int count)
+    internal static void WriteChunk(Stream s, byte[] type, byte[] data, int offset, int count)
     {
         Span<byte> lenBytes = stackalloc byte[4];
         WriteBigEndian((uint)count, lenBytes);
@@ -434,6 +470,8 @@ public static class PngWriter
         WriteBigEndian(crc, crcBytes);
         s.Write(crcBytes);
     }
+
+    internal static void WriteMetadataForApng(Stream stream, ImageMetadata? metadata) => WriteMetadata(stream, metadata);
 
     private static void WriteMetadata(Stream stream, ImageMetadata? metadata)
     {
@@ -482,7 +520,7 @@ public static class PngWriter
         return data;
     }
 
-    private static byte[] CreateIHDRRgba(int width, int height)
+    internal static byte[] CreateIHDRRgba(int width, int height)
     {
         byte[] data = new byte[13];
         Array.Copy(ToBigEndian((uint)width), 0, data, 0, 4);

@@ -10,6 +10,9 @@ namespace SharpImageConverter.Formats.Gif
     /// </summary>
     public sealed class GifEncoderAdapter : IImageEncoder
     {
+        /// <summary>
+        /// 获取或设置 EnableDithering。
+        /// </summary>
         public bool EnableDithering { get; set; } = true;
 
         /// <summary>
@@ -64,11 +67,33 @@ namespace SharpImageConverter.Formats.Gif
             LastTiming = encoder.LastTiming;
         }
 
+        /// <summary>
+        /// 按调用方选项编码；选项存在时不读实例上的量化/抖动属性（并发安全）。
+        /// 诊断属性仍沿用实例设置（不影响像素产物）。
+        /// </summary>
+        public void EncodeRgb24(Stream stream, Image<Rgb24> image, SaveOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            var encoder = options.Gif is { } o ? CreateEncoder(o) : CreateEncoder();
+            var frame = new ImageFrame(image.Width, image.Height, image.Buffer);
+            encoder.Encode(frame, stream);
+            LastTiming = encoder.LastTiming;
+        }
+
         private GifEncoder CreateEncoder() => new()
         {
             EnableDithering = EnableDithering,
             QuantizerKind = QuantizerKind,
             DitherStrength = DitherStrength,
+            EnableDiagnostics = EnableDiagnostics,
+            DiagnosticsLog = DiagnosticsLog,
+        };
+
+        private GifEncoder CreateEncoder(GifSaveOptions o) => new()
+        {
+            EnableDithering = o.EnableDithering ?? true,
+            QuantizerKind = o.QuantizerKind ?? GifQuantizerKind.OctreeBayer,
+            DitherStrength = o.DitherStrength ?? 8,
             EnableDiagnostics = EnableDiagnostics,
             DiagnosticsLog = DiagnosticsLog,
         };
@@ -79,6 +104,9 @@ namespace SharpImageConverter.Formats.Gif
     /// </summary>
     public sealed class GifEncoderAdapterRgba : IImageEncoderRgba
     {
+        /// <summary>
+        /// 获取或设置 EnableDithering。
+        /// </summary>
         public bool EnableDithering { get; set; } = true;
 
         /// <summary>
@@ -131,11 +159,31 @@ namespace SharpImageConverter.Formats.Gif
             LastTiming = encoder.LastTiming;
         }
 
+        /// <summary>
+        /// 按调用方选项编码；选项存在时不读实例上的量化/抖动属性（并发安全）。
+        /// </summary>
+        public void EncodeRgba32(Stream stream, Image<Rgba32> image, SaveOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            var encoder = options.Gif is { } o ? CreateEncoder(o) : CreateEncoder();
+            encoder.EncodeRgba(image.Width, image.Height, image.Buffer, stream);
+            LastTiming = encoder.LastTiming;
+        }
+
         private GifEncoder CreateEncoder() => new()
         {
             EnableDithering = EnableDithering,
             QuantizerKind = QuantizerKind,
             DitherStrength = DitherStrength,
+            EnableDiagnostics = EnableDiagnostics,
+            DiagnosticsLog = DiagnosticsLog,
+        };
+
+        private GifEncoder CreateEncoder(GifSaveOptions o) => new()
+        {
+            EnableDithering = o.EnableDithering ?? true,
+            QuantizerKind = o.QuantizerKind ?? GifQuantizerKind.OctreeBayer,
+            DitherStrength = o.DitherStrength ?? 8,
             EnableDiagnostics = EnableDiagnostics,
             DiagnosticsLog = DiagnosticsLog,
         };

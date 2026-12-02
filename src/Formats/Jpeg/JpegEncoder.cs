@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.IO;
 using System.Numerics;
@@ -13,22 +13,43 @@ using SharpImageConverter.Formats.Jpeg;
 
 namespace SharpImageConverter;
 
+/// <summary>
+/// 表示 JpegChromaSubsampling。
+/// </summary>
 public enum JpegChromaSubsampling
 {
+    /// <summary>
+    /// 获取或设置 Yuv444。
+    /// </summary>
     Yuv444 = 0,
+    /// <summary>
+    /// 获取或设置 Yuv422。
+    /// </summary>
     Yuv422 = 1,
+    /// <summary>
+    /// 获取或设置 Yuv420。
+    /// </summary>
     Yuv420 = 2,
 }
 
+/// <summary>
+/// 表示 JpegEncoderOptions。
+/// </summary>
 public readonly struct JpegEncoderOptions
 {
-    public JpegEncoderOptions(int quality = 75, bool subsample420 = true, bool keepMetadata = true, bool enableDiagnostics = false, bool optimizeHuffman = false, bool trellisQuantization = false)
+    /// <summary>
+    /// 执行 JpegEncoderOptions 操作。
+    /// </summary>
+    public JpegEncoderOptions(int quality = 75, bool subsample420 = true, bool keepMetadata = true, bool enableDiagnostics = false, bool optimizeHuffman = false, bool trellisQuantization = false, bool progressive = false)
         : this(quality, subsample420 ? JpegChromaSubsampling.Yuv420 : JpegChromaSubsampling.Yuv444,
-            keepMetadata, enableDiagnostics, optimizeHuffman, trellisQuantization)
+            keepMetadata, enableDiagnostics, optimizeHuffman, trellisQuantization, progressive)
     {
     }
 
-    public JpegEncoderOptions(int quality, JpegChromaSubsampling subsampling, bool keepMetadata = true, bool enableDiagnostics = false, bool optimizeHuffman = false, bool trellisQuantization = false)
+    /// <summary>
+    /// 执行 JpegEncoderOptions 操作。
+    /// </summary>
+    public JpegEncoderOptions(int quality, JpegChromaSubsampling subsampling, bool keepMetadata = true, bool enableDiagnostics = false, bool optimizeHuffman = false, bool trellisQuantization = false, bool progressive = false)
     {
         Quality = quality;
         Subsampling = subsampling;
@@ -36,13 +57,36 @@ public readonly struct JpegEncoderOptions
         EnableDiagnostics = enableDiagnostics;
         OptimizeHuffman = optimizeHuffman;
         TrellisQuantization = trellisQuantization;
+        Progressive = progressive;
     }
 
+    /// <summary>
+    /// 获取或设置 Quality。
+    /// </summary>
     public int Quality { get; }
+    /// <summary>
+    /// 获取或设置 Subsampling。
+    /// </summary>
     public JpegChromaSubsampling Subsampling { get; }
+    /// <summary>
+    /// 获取或设置 Subsample420。
+    /// </summary>
     public bool Subsample420 => Subsampling == JpegChromaSubsampling.Yuv420;
+    /// <summary>
+    /// 获取或设置 KeepMetadata。
+    /// </summary>
     public bool KeepMetadata { get; }
+    /// <summary>
+    /// 获取或设置 EnableDiagnostics。
+    /// </summary>
     public bool EnableDiagnostics { get; }
+
+    /// <summary>
+    /// 是否直接编码为渐进式 JPEG（SOF2）。
+    /// 实现走系数旁路：FDCT/量化只做一遍，系数交给渐进式熵编码器按 DC + AC 扫描写出，
+    /// 不需要「先编 baseline 再转码」的第二遍完整管线。
+    /// </summary>
+    public bool Progressive { get; }
 
     /// <summary>
     /// 按图像统计生成最优 Huffman 表（两遍编码：先统计符号分布，再据此编码）。
@@ -548,6 +592,9 @@ public static class JpegEncoder
         Write(fs, width, height, rgb24, quality);
     }
 
+    /// <summary>
+    /// 执行 Write 操作。
+    /// </summary>
     public static void Write(string path, int width, int height, byte[] rgb24, JpegEncoderOptions options)
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
@@ -572,22 +619,31 @@ public static class JpegEncoder
         WriteInternal(stream, width, height, rgb24, NormalizeQuality(quality), subsample420, null, false, false);
     }
 
+    /// <summary>
+    /// 执行 Write 操作。
+    /// </summary>
     public static void Write(Stream stream, int width, int height, byte[] rgb24, int quality, bool subsample420, ImageMetadata? metadata, bool keepMetadata)
     {
         ValidateRgb24Input(stream, width, height, rgb24);
         WriteInternal(stream, width, height, rgb24, NormalizeQuality(quality), subsample420, metadata, keepMetadata, false);
     }
 
+    /// <summary>
+    /// 执行 Write 操作。
+    /// </summary>
     public static void Write(Stream stream, int width, int height, byte[] rgb24, JpegEncoderOptions options)
     {
         ValidateRgb24Input(stream, width, height, rgb24);
-        WriteInternal(stream, width, height, rgb24, NormalizeQuality(options.Quality), options.Subsampling, null, options.KeepMetadata, options.EnableDiagnostics, options.OptimizeHuffman, null, options.TrellisQuantization);
+        WriteInternal(stream, width, height, rgb24, NormalizeQuality(options.Quality), options.Subsampling, null, options.KeepMetadata, options.EnableDiagnostics, options.OptimizeHuffman, null, options.TrellisQuantization, options.Progressive);
     }
 
+    /// <summary>
+    /// 执行 Write 操作。
+    /// </summary>
     public static void Write(Stream stream, int width, int height, byte[] rgb24, JpegEncoderOptions options, ImageMetadata? metadata)
     {
         ValidateRgb24Input(stream, width, height, rgb24);
-        WriteInternal(stream, width, height, rgb24, NormalizeQuality(options.Quality), options.Subsampling, metadata, options.KeepMetadata, options.EnableDiagnostics, options.OptimizeHuffman, null, options.TrellisQuantization);
+        WriteInternal(stream, width, height, rgb24, NormalizeQuality(options.Quality), options.Subsampling, metadata, options.KeepMetadata, options.EnableDiagnostics, options.OptimizeHuffman, null, options.TrellisQuantization, options.Progressive);
     }
 
     /// <summary>
@@ -773,18 +829,27 @@ public static class JpegEncoder
         });
     }
 
+    /// <summary>
+    /// 执行 WriteGray8 操作。
+    /// </summary>
     public static void WriteGray8(string path, int width, int height, byte[] gray8, int quality = 75)
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
         WriteGray8(fs, width, height, gray8, quality);
     }
 
+    /// <summary>
+    /// 执行 WriteGray8 操作。
+    /// </summary>
     public static void WriteGray8(Stream stream, int width, int height, byte[] gray8, int quality = 75)
     {
         ValidateGray8Input(stream, width, height, gray8);
         WriteInternalGray(stream, width, height, gray8, NormalizeQuality(quality), null, false, false);
     }
 
+    /// <summary>
+    /// 执行 WriteGray8 操作。
+    /// </summary>
     public static void WriteGray8(Stream stream, int width, int height, byte[] gray8, JpegEncoderOptions options, ImageMetadata? metadata = null)
     {
         ValidateGray8Input(stream, width, height, gray8);
@@ -806,6 +871,9 @@ public static class JpegEncoder
         Encode(image, stream, options);
     }
 
+    /// <summary>
+    /// 执行 Encode 操作。
+    /// </summary>
     public static void Encode<T>(Image<T> image, Stream stream, JpegEncoderOptions options) where T : struct, IPixel
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -838,6 +906,9 @@ public static class JpegEncoder
         Encode(image, fs, new JpegEncoderOptions(quality, subsample420, keepMetadata, false));
     }
 
+    /// <summary>
+    /// 执行 Encode 操作。
+    /// </summary>
     public static void Encode<T>(Image<T> image, string path, JpegEncoderOptions options) where T : struct, IPixel
     {
         using var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
@@ -887,13 +958,23 @@ public static class JpegEncoder
         }
     }
 
-    private static void WriteInternal(Stream stream, int width, int height, byte[] rgb24, int quality, bool subsample420, ImageMetadata? metadata, bool keepMetadata, bool enableDiagnostics, bool optimizeHuffman = false, IMcuCoefficientSink? coefficientSink = null, bool trellisQuantization = false)
+    private static void WriteInternal(Stream stream, int width, int height, byte[] rgb24, int quality, bool subsample420, ImageMetadata? metadata, bool keepMetadata, bool enableDiagnostics, bool optimizeHuffman = false, IMcuCoefficientSink? coefficientSink = null, bool trellisQuantization = false, bool progressive = false)
         => WriteInternal(stream, width, height, rgb24, quality,
             subsample420 ? JpegChromaSubsampling.Yuv420 : JpegChromaSubsampling.Yuv444,
-            metadata, keepMetadata, enableDiagnostics, optimizeHuffman, coefficientSink, trellisQuantization);
+            metadata, keepMetadata, enableDiagnostics, optimizeHuffman, coefficientSink, trellisQuantization, progressive);
 
-    private static void WriteInternal(Stream stream, int width, int height, byte[] rgb24, int quality, JpegChromaSubsampling subsampling, ImageMetadata? metadata, bool keepMetadata, bool enableDiagnostics, bool optimizeHuffman = false, IMcuCoefficientSink? coefficientSink = null, bool trellisQuantization = false)
+    private static void WriteInternal(Stream stream, int width, int height, byte[] rgb24, int quality, JpegChromaSubsampling subsampling, ImageMetadata? metadata, bool keepMetadata, bool enableDiagnostics, bool optimizeHuffman = false, IMcuCoefficientSink? coefficientSink = null, bool trellisQuantization = false, bool progressive = false)
     {
+        if (progressive && coefficientSink == null)
+        {
+            using var sink = new SharpImageConverter.Compression.JpegCoefficientSink();
+            EncodeCoefficients(rgb24, width, height, quality, subsampling, keepMetadata, metadata, sink, trellisQuantization);
+            byte[] bytes = SharpImageConverter.Compression.JpegProgressiveTranscoder.EncodeFromCoefficients(
+                sink.FrameState, sink.Components, sink.Header, sink.QuantTables, keepMetadata ? metadata : null);
+            stream.Write(bytes);
+            return;
+        }
+
         long totalStartTicks = Stopwatch.GetTimestamp();
         EncodeMetrics? metrics = enableDiagnostics ? new EncodeMetrics() : null;
 
@@ -2837,12 +2918,22 @@ public static class JpegEncoder
         s.WriteByte(0);
     }
 
-    private static void WriteMetadata(Stream s, ImageMetadata metadata)
+    internal static void WriteMetadata(Stream s, ImageMetadata metadata)
     {
         if (metadata.ExifRaw != null && metadata.ExifRaw.Length > 0)
         {
             byte[] exif = PatchExifOrientation(metadata.ExifRaw, 1);
             WriteAppSegment(s, 0xE1, exif);
+        }
+
+        if (metadata.XmpRaw != null && metadata.XmpRaw.Length > 0)
+        {
+            const string XmpSignature = "http://ns.adobe.com/xap/1.0/\0";
+            byte[] sig = System.Text.Encoding.ASCII.GetBytes(XmpSignature);
+            byte[] payload = new byte[sig.Length + metadata.XmpRaw.Length];
+            sig.CopyTo(payload, 0);
+            metadata.XmpRaw.CopyTo(payload, sig.Length);
+            WriteAppSegment(s, 0xE1, payload);
         }
 
         if (metadata.IccProfile != null && metadata.IccProfile.Length > 0)

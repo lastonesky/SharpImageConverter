@@ -178,18 +178,18 @@ public static class Vp8LDecoder
                 {
                     case 0: // PREDICTOR_TRANSFORM
                     case 1: // CROSS_COLOR_TRANSFORM
-                    {
-                        int bits = MIN_TRANSFORM_BITS + (int)reader.ReadBits(NUM_TRANSFORM_BITS);
-                        int subX = SubSampleSize(transformXSize, bits);
-                        int subY = SubSampleSize(transformYSize, bits);
-                        var dataPixels = DecodeImageStreamCore(subX, subY, isLevel0: false, ref reader, default).ToArray();
-                        transforms.Add(new Vp8LTransformInfo(
-                            (Vp8LTransforms.TransformType)type, bits,
-                            transformXSize, transformYSize,
-                            transformXSize, transformYSize, // predictor/color 不改图像尺寸
-                            dataPixels));
-                        break;
-                    }
+                        {
+                            int bits = MIN_TRANSFORM_BITS + (int)reader.ReadBits(NUM_TRANSFORM_BITS);
+                            int subX = SubSampleSize(transformXSize, bits);
+                            int subY = SubSampleSize(transformYSize, bits);
+                            var dataPixels = DecodeImageStreamCore(subX, subY, isLevel0: false, ref reader, default).ToArray();
+                            transforms.Add(new Vp8LTransformInfo(
+                                (Vp8LTransforms.TransformType)type, bits,
+                                transformXSize, transformYSize,
+                                transformXSize, transformYSize, // predictor/color 不改图像尺寸
+                                dataPixels));
+                            break;
+                        }
                     case 2: // SUBTRACT_GREEN_TRANSFORM
                         transforms.Add(new Vp8LTransformInfo(
                             Vp8LTransforms.TransformType.SubtractGreen, 0,
@@ -197,34 +197,34 @@ public static class Vp8LDecoder
                             transformXSize, transformYSize, null));
                         break;
                     case 3: // COLOR_INDEXING_TRANSFORM
-                    {
-                        int numColors = (int)reader.ReadBits(8) + 1;
-                        if (numColors > 256)
-                            throw new WebpBitstreamException($"Color indexing: num_colors={numColors} 超出上限 256");
-                        int bitsPerPixel;
-                        if (numColors > 16) bitsPerPixel = 0;
-                        else if (numColors > 4) bitsPerPixel = 1;
-                        else if (numColors > 2) bitsPerPixel = 2;
-                        else bitsPerPixel = 3;
+                        {
+                            int numColors = (int)reader.ReadBits(8) + 1;
+                            if (numColors > 256)
+                                throw new WebpBitstreamException($"Color indexing: num_colors={numColors} 超出上限 256");
+                            int bitsPerPixel;
+                            if (numColors > 16) bitsPerPixel = 0;
+                            else if (numColors > 4) bitsPerPixel = 1;
+                            else if (numColors > 2) bitsPerPixel = 2;
+                            else bitsPerPixel = 3;
 
-                        int origX = transformXSize;
-                        int origY = transformYSize;
-                        // Color Indexing 只在水平方向 sub-sample（pack 索引），垂直方向保持 origY
-                        int subX = SubSampleSize(origX, bitsPerPixel);
-                        int subY = origY;
-                        var palettePixels = DecodeImageStreamCore(numColors, 1, isLevel0: false, ref reader, default).ToArray();
-                        // 调色板按字节差分展开并补黑到尾（libwebp ExpandColorMap）。
-                        uint[] palette = Vp8LTransforms.ExpandPalette(
-                            palettePixels.AsSpan(0, numColors), numColors, bitsPerPixel);
-                        transformXSize = subX;
-                        transformYSize = subY;
-                        transforms.Add(new Vp8LTransformInfo(
-                            Vp8LTransforms.TransformType.ColorIndexing, bitsPerPixel,
-                            origX, origY,
-                            subX, subY,
-                            palette));
-                        break;
-                    }
+                            int origX = transformXSize;
+                            int origY = transformYSize;
+                            // Color Indexing 只在水平方向 sub-sample（pack 索引），垂直方向保持 origY
+                            int subX = SubSampleSize(origX, bitsPerPixel);
+                            int subY = origY;
+                            var palettePixels = DecodeImageStreamCore(numColors, 1, isLevel0: false, ref reader, default).ToArray();
+                            // 调色板按字节差分展开并补黑到尾（libwebp ExpandColorMap）。
+                            uint[] palette = Vp8LTransforms.ExpandPalette(
+                                palettePixels.AsSpan(0, numColors), numColors, bitsPerPixel);
+                            transformXSize = subX;
+                            transformYSize = subY;
+                            transforms.Add(new Vp8LTransformInfo(
+                                Vp8LTransforms.TransformType.ColorIndexing, bitsPerPixel,
+                                origX, origY,
+                                subX, subY,
+                                palette));
+                            break;
+                        }
                     default:
                         throw new WebpBitstreamException($"未知的 transform type={type}");
                 }

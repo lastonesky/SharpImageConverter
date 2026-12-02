@@ -144,6 +144,7 @@ public static class Crc32
 /// </remarks>
 public static class Crc32Hardware
 {
+    /// <summary>对 <paramref name="data"/> 追加计算 CRC32（可带初始 <paramref name="crc"/>）。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe uint Compute(uint crc, ReadOnlySpan<byte> data)
     {
@@ -196,6 +197,9 @@ public static class Crc32Hardware
         return ~c;
     }
 }
+/// <summary>
+/// 表示 Crc32Optimized。
+/// </summary>
 public static class Crc32Optimized
 {
     // slice-by-8 的表展开成**扁平**一维数组：原先的 uint[8][256] 每次查表都要做两级
@@ -240,6 +244,9 @@ public static class Crc32Optimized
         }
     }
 
+    /// <summary>
+    /// 执行 Compute 操作。
+    /// </summary>
     public static uint Compute(uint crc, ReadOnlySpan<byte> data)
     {
         uint c = ~crc;

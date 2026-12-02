@@ -127,19 +127,19 @@ namespace SharpImageConverter.Formats.Bmp
                     }
                     break;
                 default:
-                {
-                    byte[] palette = _palette!;
-                    int colors = palette.Length / 3;
-                    for (int x = 0; x < Width; x++)
                     {
-                        int index = _rowBuffer[x];
-                        if (index >= colors) index = 0;
-                        row[x * 3] = palette[index * 3];
-                        row[x * 3 + 1] = palette[index * 3 + 1];
-                        row[x * 3 + 2] = palette[index * 3 + 2];
+                        byte[] palette = _palette!;
+                        int colors = palette.Length / 3;
+                        for (int x = 0; x < Width; x++)
+                        {
+                            int index = _rowBuffer[x];
+                            if (index >= colors) index = 0;
+                            row[x * 3] = palette[index * 3];
+                            row[x * 3 + 1] = palette[index * 3 + 1];
+                            row[x * 3 + 2] = palette[index * 3 + 2];
+                        }
+                        break;
                     }
-                    break;
-                }
             }
 
             _nextRow++;

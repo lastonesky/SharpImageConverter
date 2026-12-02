@@ -2,45 +2,114 @@ using SharpImageConverter.Metadata;
 
 namespace SharpImageConverter.Formats.Jpeg;
 
+/// <summary>
+/// 表示 JpegPixelFormat。
+/// </summary>
 public enum JpegPixelFormat
 {
+    /// <summary>
+    /// 获取或设置 Gray8。
+    /// </summary>
     Gray8,
+    /// <summary>
+    /// 获取或设置 Rgb24。
+    /// </summary>
     Rgb24,
+    /// <summary>
+    /// 获取或设置 Rgba32。
+    /// </summary>
     Rgba32,
+    /// <summary>
+    /// 获取或设置 YCbCr24。
+    /// </summary>
     YCbCr24,
+    /// <summary>
+    /// 获取或设置 Cmyk32。
+    /// </summary>
     Cmyk32,
+    /// <summary>
+    /// 获取或设置 Ycck32。
+    /// </summary>
     Ycck32,
+    /// <summary>
+    /// 获取或设置 Unknown32。
+    /// </summary>
     Unknown32
 }
 
+/// <summary>
+/// 表示 JpegColorSpace。
+/// </summary>
 public enum JpegColorSpace
 {
+    /// <summary>
+    /// 获取或设置 Gray。
+    /// </summary>
     Gray,
+    /// <summary>
+    /// 获取或设置 Rgb。
+    /// </summary>
     Rgb,
+    /// <summary>
+    /// 获取或设置 YCbCr。
+    /// </summary>
     YCbCr,
+    /// <summary>
+    /// 获取或设置 Cmyk。
+    /// </summary>
     Cmyk,
+    /// <summary>
+    /// 获取或设置 Ycck。
+    /// </summary>
     Ycck,
+    /// <summary>
+    /// 获取或设置 Unknown4。
+    /// </summary>
     Unknown4
 }
 
+/// <summary>
+/// 表示 JpegCmykConversionMode。
+/// </summary>
 public enum JpegCmykConversionMode
 {
+    /// <summary>
+    /// 获取或设置 Fast。
+    /// </summary>
     Fast,
+    /// <summary>
+    /// 获取或设置 Accurate。
+    /// </summary>
     Accurate
 }
 
+/// <summary>
+/// 执行 JpegColorInfo 操作。
+/// </summary>
 public readonly record struct JpegColorInfo(JpegColorSpace ColorSpace, bool HasAdobeTransform, byte AdobeTransform, ReadOnlyMemory<byte>? IccProfile);
 
+/// <summary>
+/// 表示 JpegImage。
+/// </summary>
 public sealed class JpegImage
 {
     private readonly byte[] pixelData;
+    /// <summary>
+    /// 获取或设置 CmykConversionMode。
+    /// </summary>
     public JpegCmykConversionMode CmykConversionMode { get; init; } = JpegCmykConversionMode.Fast;
 
+    /// <summary>
+    /// 执行 JpegImage 操作。
+    /// </summary>
     public JpegImage(int width, int height, byte[] rgba32)
         : this(width, height, JpegPixelFormat.Rgba32, 8, new JpegColorInfo(JpegColorSpace.Rgb, false, 0, null), rgba32)
     {
     }
 
+    /// <summary>
+    /// 执行 JpegImage 操作。
+    /// </summary>
     public JpegImage(int width, int height, JpegPixelFormat pixelFormat, int bitsPerSample, JpegColorInfo colorInfo, byte[] pixelData)
     {
         if (width <= 0 || height <= 0)
@@ -76,16 +145,43 @@ public sealed class JpegImage
         this.pixelData = pixelData;
     }
 
+    /// <summary>
+    /// 获取或设置 Width。
+    /// </summary>
     public int Width { get; }
+    /// <summary>
+    /// 获取或设置 Height。
+    /// </summary>
     public int Height { get; }
+    /// <summary>
+    /// 获取或设置 PixelFormat。
+    /// </summary>
     public JpegPixelFormat PixelFormat { get; }
+    /// <summary>
+    /// 获取或设置 BitsPerSample。
+    /// </summary>
     public int BitsPerSample { get; }
+    /// <summary>
+    /// 获取或设置 ColorInfo。
+    /// </summary>
     public JpegColorInfo ColorInfo { get; }
+    /// <summary>
+    /// 获取或设置 Metadata。
+    /// </summary>
     public ImageMetadata Metadata { get; set; } = new ImageMetadata();
 
+    /// <summary>
+    /// 获取或设置 PixelData。
+    /// </summary>
     public ReadOnlySpan<byte> PixelData => pixelData;
+    /// <summary>
+    /// 获取或设置 Buffer。
+    /// </summary>
     public byte[] Buffer => pixelData;
 
+    /// <summary>
+    /// 执行 ToRgb24 操作。
+    /// </summary>
     public byte[] ToRgb24()
     {
         if (PixelFormat == JpegPixelFormat.Rgb24)

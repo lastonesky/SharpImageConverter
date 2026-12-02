@@ -114,15 +114,15 @@ internal sealed class AlphRowSource
                 break;
 
             case 1: // horizontal：pred 从上一行首像素起逐像素滚动
-            {
-                int pred = y == 0 ? 0 : _prevRow[0];
-                for (int x = 0; x < _width; x++)
                 {
-                    pred = (byte)(pred + row[x]);
-                    row[x] = (byte)pred;
+                    int pred = y == 0 ? 0 : _prevRow[0];
+                    for (int x = 0; x < _width; x++)
+                    {
+                        pred = (byte)(pred + row[x]);
+                        row[x] = (byte)pred;
+                    }
+                    break;
                 }
-                break;
-            }
 
             case 2: // vertical：首行退化为 horizontal
                 if (y == 0)

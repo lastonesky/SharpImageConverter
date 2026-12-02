@@ -322,11 +322,11 @@ namespace SharpImageConverter.Tests
                         }
                         break;
                     case ".gif":
-                    {
-                        using var fs = File.Create(input);
-                        new GifEncoderAdapter().EncodeRgb24(fs, new Image<Rgb24>(w, h, rgb));
-                        break;
-                    }
+                        {
+                            using var fs = File.Create(input);
+                            new GifEncoderAdapter().EncodeRgb24(fs, new Image<Rgb24>(w, h, rgb));
+                            break;
+                        }
                     case ".jpg":
                         using (var fs = File.Create(input))
                         {

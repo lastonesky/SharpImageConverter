@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -191,6 +191,9 @@ public class GifEncoder
         }
     }
 
+    /// <summary>
+    /// 执行 EncodeRgba 操作。
+    /// </summary>
     public void EncodeRgba(int width, int height, byte[] rgba, Stream stream)
     {
         ValidateDimensions(width, height);
@@ -388,6 +391,9 @@ public class GifEncoder
         FinishTiming(timing);
     }
 
+    /// <summary>
+    /// 执行 EncodeAnimationRgba 操作。
+    /// </summary>
     public void EncodeAnimationRgba(int width, int height, IReadOnlyList<byte[]> rgbaFrames, IReadOnlyList<int> frameDurationsMs, int loopCount, Stream stream)
     {
         if (rgbaFrames.Count == 0) return;

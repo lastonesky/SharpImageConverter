@@ -146,6 +146,9 @@ public class LzwEncoder(Stream stream) : IDisposable
     private readonly byte[] _packet = new byte[256];
     private int _packetSize = 0;
 
+    /// <summary>
+    /// 执行 Encode 操作。
+    /// </summary>
     public void Encode(byte[] pixels, int width, int height, int colorDepth)
     {
         _initCodeSize = Math.Max(2, colorDepth);
@@ -332,6 +335,9 @@ public class LzwEncoder(Stream stream) : IDisposable
         FlushPacket();
     }
 
+    /// <summary>
+    /// 执行 Dispose 操作。
+    /// </summary>
     public void Dispose()
     {
         FlushPacket();
