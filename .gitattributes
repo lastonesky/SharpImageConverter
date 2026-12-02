@@ -6,3 +6,7 @@ tools/*.sh text eol=lf
 
 # 其余文件交给 git 自动判断
 * text=auto
+
+# C# 源码统一 LF：与 .editorconfig 的 end_of_line = lf 对齐，
+# 避免 Linux/macOS 检出为 LF 后 dotnet format 误报 ENDOFLINE。
+*.cs text eol=lf
