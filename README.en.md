@@ -59,7 +59,7 @@ This library was originally created to address several practical issues we encou
 - ICCP / EXIF / XMP metadata chunks are read and passed through on write
 - Unified decode to RGB24; select encoder based on output file extension
 - WebP encode quality, lossy/lossless mode and concurrency strategy are configurable
-- Native libwebp is only used by tests for pixel-exact cross-checking; the library itself has no native dependency
+- The library has no native dependency; algorithms and constant tables follow libwebp / RFC 6386 (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md))
 
 ### Intermediate Format
 - `ImageFrame` as the intermediate structure for format conversion, supporting `Rgb24` (default), `Bgr24`, `Bgra32` and `Rgba32` pixel formats
@@ -90,7 +90,6 @@ SharpImageConverter/
 │  ├── Compression/              # Smart lossy optimization: quality metrics, per-format optimizers
 │  ├── Metadata/                 # Metadata structures (Orientation/EXIF/ICC/DPI)
 │  ├── ImageFrame.cs             # Second pixel container (BGR/BGRA + non-seekable streams)
-│  ├── runtimes/                 # Native libwebp (tests/benchmarks only; runtime has no native dependency)
 │  └── SharpImageConverter.csproj
 ├── Cli/                         # Standalone CLI project (Program*.cs split by role: Parse/Process/Encode/Optimize/Bench)
 │  ├── Program.cs
@@ -117,6 +116,21 @@ Requirements:
 - **.NET SDK 10.0** (the library currently ships a single `net10.0` target; multi-targeting
   to `net8.0` is not available yet — trust `TargetFramework` in `src/SharpImageConverter.csproj`)
 - Windows x64 / Linux x64 / macOS arm64 (WebP is managed code and has no native library RID restriction)
+
+### Developing on Apple Silicon (M4)
+
+Vectorized code maintains both x86 SSE/AVX and ARM NEON dispatch paths through one entry point
+(`src/Core/SimdCompat.cs`). Daily CI runs the same fast test set on `windows-latest`,
+`ubuntu-latest` and `macos-15` (arm64). On an M4 Mac mini you can verify locally with:
+
+```bash
+dotnet test --solution SharpImageConvert.slnx -c Release --filter "Category!=Slow"
+bash tools/build-cli.sh osx-arm64          # ad-hoc signed; must be built on macOS
+```
+
+Capability probing and measured verdicts for ARM-only instructions are in
+[docs/ArmFindings.md](docs/ArmFindings.md); read K1–K15 in
+[docs/SimdPitfalls.md](docs/SimdPitfalls.md) before changing SIMD code.
 
 ## Install (NuGet)
 

@@ -1,5 +1,15 @@
 ## 未发布
 
+### ARM：macOS arm64 进入日常门禁，并修复 NEON 查表参数顺序错误
+
+- `.github/workflows/ci.yml` 矩阵加入 `macos-15`(arm64)：每次 push / PR 都在原生 ARM runner 上
+  编译并跑快速测试集，不再只在发 tag 时做一次 CLI 冒烟。
+- **修复**：`SimdHelper` 的 7 处 BGR/BGRA/RGBA 转换把 `AdvSimd.Arm64.VectorTableLookup(table, indices)`
+  的参数照 `Ssse3.Shuffle(value, mask)` 的顺序写反，ARM 上像素被静默清零/错位（M4 实测 20 个测试失败）。
+  改为「数据在前、掩码在后」后 568 项快速测试全绿；x86 分支未改。陷阱记入 `docs/SimdPitfalls.md` K16。
+- 文档口径对齐纯托管实现：`README(.en).md` / `THIRD-PARTY-NOTICES.md` / `docs/Release.md` 去掉
+  「携带/加载 libwebp 原生库、`install_name_tool`、`_SicNativeRid`」等过时描述，补上 M4 本地验证步骤。
+
 ### 健壮性：畸形输入不再外泄解析器内部异常；落盘原子化
 
 - **PNG**：IHDR 长度 < 13、位深/颜色类型组合非法、调色板图像缺 PLTE 均抛

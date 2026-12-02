@@ -1,11 +1,12 @@
 # 第三方组件与许可证说明
 
-本项目在实现 WebP 编解码功能时使用了 Google 及其关联项目提供的原生库。这些库采用宽松的开源许可证（如 BSD-3-Clause），可用于商业用途，但要求在再分发时保留版权和许可声明。
+本项目的 WebP 编解码器为纯 C# 实现，**不分发、不加载 libwebp 原生库**。实现过程中参照了
+RFC 6386 / RFC 9649 与 libwebp 的公开算法描述，部分常量表（如 VP8 概率表）逐字转录自其 C 源码；
+为保留上游版权归属，在此收录其 BSD 3-Clause 许可文本。
 
-## libwebp / libwebpdecoder / libwebpdemux / libwebpmux / libsharpyuv
+## libwebp（算法与常量表参考，非运行时依赖）
 
-- 组件名称：libwebp、libwebpdecoder、libwebpdemux、libwebpmux、libsharpyuv
-- 上游项目：https://github.com/webmproject/libwebp
+- 参考项目：https://github.com/webmproject/libwebp
 - 许可证：BSD 3-Clause License
 
 以下为 BSD 3-Clause License 的标准许可文本（版权归原作者所有）：

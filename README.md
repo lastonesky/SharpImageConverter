@@ -61,7 +61,7 @@
 - 支持 ICCP / EXIF / XMP 元数据块的读取与透传写入
 - 统一解码为 RGB24，再根据输出扩展名选择编码器写回
 - WebP 编码质量、有损/无损模式与并发策略可配置
-- 原生 libwebp 仅用于测试中的逐像素对拍，库本身不依赖原生组件
+- 库本身不依赖任何原生组件；算法与常量表参照 libwebp / RFC 6386 实现（见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）
 
 ### 中间格式
 - 引入 `ImageFrame` 作为格式转换的中间数据结构，支持 `Rgb24`（默认）、`Bgr24`、`Bgra32`、`Rgba32` 四种像素格式
@@ -92,7 +92,6 @@ SharpImageConverter/
 │  ├── Compression/              # 智能有损压缩（Optimize）：画质度量、各格式优化器、量化器
 │  ├── Metadata/                 # 元数据结构（Orientation/EXIF/ICC/DPI）
 │  ├── ImageFrame.cs             # 另一套图像载体（支持 BGR/BGRA 与不可 Seek 流）
-│  ├── runtimes/                 # 原生 libwebp（仅供测试对拍/基准，运行库不依赖）
 │  └── SharpImageConverter.csproj
 ├── Cli/                         # 独立命令行项目（Program*.cs 按职责拆分：Parse/Process/Encode/Optimize/Bench）
 │  ├── Program.cs
@@ -122,6 +121,20 @@ SharpImageConverter/
   SIMD/运行时 API 的可用性，尚未提供。请以 `src/SharpImageConverter.csproj` 的
   `TargetFramework` 为准）
 - Windows x64 / Linux x64 / macOS arm64（WebP 为纯托管实现，不受原生库 RID 限制）
+
+### 在 Apple Silicon（M4）上开发与验证
+
+向量化代码同时维护 x86 SSE/AVX 与 ARM NEON 两条分派路径（统一入口
+`src/Core/SimdCompat.cs`），日常 CI 已在 `windows-latest`、`ubuntu-latest`、`macos-15`（arm64）
+三个平台跑同一套快速测试。本机有一台 M4 Mac mini 时，可用以下命令做实机复核：
+
+```bash
+dotnet test --solution SharpImageConvert.slnx -c Release --filter "Category!=Slow"
+bash tools/build-cli.sh osx-arm64          # 产物含 ad-hoc 签名，必须在 macOS 上构建
+```
+
+编译期能力探测与 ARM 专属指令的实测判决见 [docs/ArmFindings.md](docs/ArmFindings.md)；
+更改 SIMD 代码后请先读 [docs/SimdPitfalls.md](docs/SimdPitfalls.md) 的 K1–K15。
 
 ## 安装（NuGet）
 
@@ -246,7 +259,8 @@ Console.WriteLine($"{r.SavedRatio:P1} / {r.Quality.PerceptualPsnr:F2} dB");
 ### 运行方式
 
 不想自己编译的话，可直接到 [Releases](https://github.com/lastonesky/SharpImageConverter/releases) 下载预编译版本：
-Windows 为单文件 `.exe`，Linux 为 `.tar.gz`，两者都是自包含的，**无需安装 .NET**，也无需额外放置原生 WebP 库。
+Windows 为单文件 `.exe`，Linux / macOS arm64 为 `.tar.gz`，三者都是**依赖框架**发布（需已安装 .NET 10 运行时），
+且不携带任何原生 WebP 库。
 
 ```bash
 # 在 Cli 目录下运行

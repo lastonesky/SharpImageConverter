@@ -6,6 +6,8 @@ name: ci
 #
 # 为什么必须有这一层：仓库此前只有 tag 触发的流水线，日常提交没有回归门禁，
 # 而项目的验收口径是「产物逐字节一致」，恰恰最依赖自动回归。见 docs/Review-2026-10-30.md §5.1。
+# macOS arm64 也在日常门禁内：大量 SIMD 走 NEON 分派（见 docs/ArmFindings.md），
+# 只在发 tag 时跑一次 CLI 冒烟挡不住日常提交引入的跨架构逐位回归。
 
 on:
   push:
@@ -35,9 +37,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 只跑 x64 的两个主力平台：ARM 与 macOS 由 release.yml 在打 tag 时各跑一次实机冒烟，
-        # 日常门禁不值得为它们多花两倍机时。
-        os: [windows-latest, ubuntu-latest]
+        # x64 两个主力平台 + macOS arm64（macos-15 是 arm64，别用排队常超时的 macos-26）。
+        # 同一份测试集在三种 ISA 上运行：x86 SSE/AVX 与 ARM NEON 分派都每天被覆盖。
+        os: [windows-latest, ubuntu-latest, macos-15]
     steps:
       - uses: actions/checkout@v5
 

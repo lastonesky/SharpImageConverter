@@ -420,7 +420,8 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)i;
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> r = AdvSimd.Arm64.VectorTableLookup(SwapRgbBgrMask, v);
+                // VectorTableLookup 的参数顺序是 (table=data, indices=mask)，与 Ssse3.Shuffle(value, mask) 相反
+                Vector128<byte> r = AdvSimd.Arm64.VectorTableLookup(v, SwapRgbBgrMask);
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, o), r.AsUInt64().GetElement(0));
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, o + 8), r.AsUInt32().GetElement(2));
                 i += 12;
@@ -468,7 +469,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 12);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(RgbToBgraMask, v), BgraAlpha);
+                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(v, RgbToBgraMask), BgraAlpha);
                 Vector128.StoreUnsafe(e, ref d, (nuint)(b * 16));
                 b++;
             }
@@ -513,7 +514,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 12);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(BgrToBgraMask, v), BgraAlpha);
+                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(v, BgrToBgraMask), BgraAlpha);
                 Vector128.StoreUnsafe(e, ref d, (nuint)(b * 16));
                 b++;
             }
@@ -559,7 +560,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 16);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(BgraToRgbMask, v);
+                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(v, BgraToRgbMask);
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12)), e.AsUInt64().GetElement(0));
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12 + 8)), e.AsUInt32().GetElement(2));
                 b++;
@@ -605,7 +606,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 16);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(BgraToBgrMask, v);
+                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(v, BgraToBgrMask);
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12)), e.AsUInt64().GetElement(0));
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12 + 8)), e.AsUInt32().GetElement(2));
                 b++;
@@ -656,7 +657,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)i;
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128.StoreUnsafe(AdvSimd.Arm64.VectorTableLookup(SwapRgbaBgraMask, v), ref d, o);
+                Vector128.StoreUnsafe(AdvSimd.Arm64.VectorTableLookup(v, SwapRgbaBgraMask), ref d, o);
                 i += 16;
             }
         }
@@ -703,7 +704,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 16);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(RgbaToBgrMask, v);
+                Vector128<byte> e = AdvSimd.Arm64.VectorTableLookup(v, RgbaToBgrMask);
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12)), e.AsUInt64().GetElement(0));
                 Unsafe.WriteUnaligned(ref Unsafe.Add(ref d, (nuint)(b * 12 + 8)), e.AsUInt32().GetElement(2));
                 b++;
@@ -748,7 +749,7 @@ internal static class SimdHelper
             {
                 nuint o = (nuint)(b * 12);
                 Vector128<byte> v = Vector128.LoadUnsafe(ref s, o);
-                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(BgrToRgbaMask, v), BgraAlpha);
+                Vector128<byte> e = AdvSimd.Or(AdvSimd.Arm64.VectorTableLookup(v, BgrToRgbaMask), BgraAlpha);
                 Vector128.StoreUnsafe(e, ref d, (nuint)(b * 16));
                 b++;
             }
