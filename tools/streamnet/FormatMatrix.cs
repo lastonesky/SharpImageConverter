@@ -257,80 +257,80 @@ internal static partial class Program
                 break;
 
             case "PNG":
-            {
-                int p = 8;
-                while (p + 12 <= d.Length)
                 {
-                    int len = BinaryPrimitives.ReadInt32BigEndian(d.AsSpan(p));
-                    if (len < 0 || p + 12 + len > d.Length) { set.Add(p); set.Add(d.Length); break; }
-                    set.Add(p);
-                    set.Add(p + 8 + len);            // 数据结束（CRC 前）
-                    set.Add(p + 12 + len);           // CRC 结束
-                    p += 12 + len;
+                    int p = 8;
+                    while (p + 12 <= d.Length)
+                    {
+                        int len = BinaryPrimitives.ReadInt32BigEndian(d.AsSpan(p));
+                        if (len < 0 || p + 12 + len > d.Length) { set.Add(p); set.Add(d.Length); break; }
+                        set.Add(p);
+                        set.Add(p + 8 + len);            // 数据结束（CRC 前）
+                        set.Add(p + 12 + len);           // CRC 结束
+                        p += 12 + len;
+                    }
+                    break;
                 }
-                break;
-            }
 
             case "GIF":
-            {
-                int flags = d[10];
-                int p = 13;
-                if ((flags & 0x80) != 0) p += 3 * (1 << ((flags & 7) + 1));
-                while (p < d.Length)
                 {
-                    byte block = d[p];
-                    set.Add(p);
-                    if (block == 0x21)
+                    int flags = d[10];
+                    int p = 13;
+                    if ((flags & 0x80) != 0) p += 3 * (1 << ((flags & 7) + 1));
+                    while (p < d.Length)
                     {
-                        p += 2;
-                        while (p < d.Length && d[p] != 0) { set.Add(p + 1 + d[p]); p += 1 + d[p]; }
-                        p++;
+                        byte block = d[p];
+                        set.Add(p);
+                        if (block == 0x21)
+                        {
+                            p += 2;
+                            while (p < d.Length && d[p] != 0) { set.Add(p + 1 + d[p]); p += 1 + d[p]; }
+                            p++;
+                        }
+                        else if (block == 0x2C)
+                        {
+                            if (p + 10 > d.Length) break;
+                            int lct = d[p + 9];
+                            p += 10;
+                            if ((lct & 0x80) != 0) p += 3 * (1 << ((lct & 7) + 1));
+                            p++; // LZW minimum code size
+                            while (p < d.Length && d[p] != 0) { set.Add(p + 1 + d[p]); p += 1 + d[p]; }
+                            p++;
+                        }
+                        else
+                        {
+                            break; // 0x3B trailer 或损坏
+                        }
                     }
-                    else if (block == 0x2C)
-                    {
-                        if (p + 10 > d.Length) break;
-                        int lct = d[p + 9];
-                        p += 10;
-                        if ((lct & 0x80) != 0) p += 3 * (1 << ((lct & 7) + 1));
-                        p++; // LZW minimum code size
-                        while (p < d.Length && d[p] != 0) { set.Add(p + 1 + d[p]); p += 1 + d[p]; }
-                        p++;
-                    }
-                    else
-                    {
-                        break; // 0x3B trailer 或损坏
-                    }
+                    break;
                 }
-                break;
-            }
 
             case "BMP":
-            {
-                int dataOffset = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(10));
-                int width = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(18));
-                int height = Math.Abs(BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(22)));
-                int rowSize = ((width * 3 + 3) / 4) * 4;
-                set.Add(dataOffset);
-                foreach (int row in new[] { 1, 2, height / 2, height - 1 })
                 {
-                    if (row > 0 && row < height) set.Add(dataOffset + row * rowSize);
+                    int dataOffset = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(10));
+                    int width = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(18));
+                    int height = Math.Abs(BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(22)));
+                    int rowSize = ((width * 3 + 3) / 4) * 4;
+                    set.Add(dataOffset);
+                    foreach (int row in new[] { 1, 2, height / 2, height - 1 })
+                    {
+                        if (row > 0 && row < height) set.Add(dataOffset + row * rowSize);
+                    }
+                    break;
                 }
-                break;
-            }
 
             case "WebP":
-            {
-                int p = 12;
-                while (p + 8 <= d.Length)
                 {
-                    int size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(p + 4));
-                    if (size < 0 || p + 8 + size > d.Length) { set.Add(p); set.Add(d.Length); break; }
-                    set.Add(p);
-                    set.Add(p + 8 + size);
-                    p += 8 + size + (size & 1);
+                    int p = 12;
+                    while (p + 8 <= d.Length)
+                    {
+                        int size = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(p + 4));
+                        if (size < 0 || p + 8 + size > d.Length) { set.Add(p); set.Add(d.Length); break; }
+                        set.Add(p);
+                        set.Add(p + 8 + size);
+                        p += 8 + size + (size & 1);
+                    }
+                    break;
                 }
-                break;
-            }
         }
 
         return set;

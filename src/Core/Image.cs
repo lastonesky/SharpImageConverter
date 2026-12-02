@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using SharpImageConverter.Metadata;
 
 namespace SharpImageConverter.Core
@@ -22,6 +24,9 @@ namespace SharpImageConverter.Core
         /// </summary>
         public byte[] Buffer { get; private set; }
 
+        /// <summary>
+        /// 获取或设置 Metadata。
+        /// </summary>
         public ImageMetadata Metadata { get; }
 
         /// <summary>
@@ -164,6 +169,9 @@ namespace SharpImageConverter.Core
             Configuration.Default.SaveRgb24(image, stream, extension);
         }
 
+        /// <summary>
+        /// 执行 Save 操作。
+        /// </summary>
         public static void Save(Image<Gray8> image, string path)
         {
             Configuration.Default.SaveGray8(image, path);
@@ -296,6 +304,99 @@ namespace SharpImageConverter.Core
             {
                 if (canSeek) stream.Position = start;
             }
+        }
+
+        /// <summary>
+        /// 异步加载为 Rgb24 图像。
+        /// </summary>
+        /// <remarks>
+        /// 编解码器是 CPU 密集的同步实现，这里用 <see cref="Task.Run(Action)"/> 把工作挪到线程池，
+        /// 避免阻塞调用方线程（尤其 ASP.NET Core 请求线程）。取消是协作式的：
+        /// 任务开始前与完成后检查 <paramref name="cancellationToken"/>，已在执行中的编码不会被强行中断。
+        /// </remarks>
+        public static Task<Image<Rgb24>> LoadAsync(string path, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.LoadRgb24(path), cancellationToken);
+        }
+
+        /// <summary>异步加载为 Rgb24 图像（流）。</summary>
+        public static Task<Image<Rgb24>> LoadAsync(Stream stream, string? extensionHint = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.LoadRgb24(stream, extensionHint), cancellationToken);
+        }
+
+        /// <summary>异步加载为 Rgba32 图像。</summary>
+        public static Task<Image<Rgba32>> LoadRgba32Async(string path, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.LoadRgba32(path), cancellationToken);
+        }
+
+        /// <summary>异步加载为 Rgba32 图像（流）。</summary>
+        public static Task<Image<Rgba32>> LoadRgba32Async(Stream stream, string? extensionHint = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.LoadRgba32(stream, extensionHint), cancellationToken);
+        }
+
+        /// <summary>异步保存 Rgb24 图像。</summary>
+        public static Task SaveAsync(Image<Rgb24> image, string path, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentException.ThrowIfNullOrEmpty(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.SaveRgb24(image, path), cancellationToken);
+        }
+
+        /// <summary>异步保存 Rgb24 图像到流。</summary>
+        public static Task SaveAsync(Image<Rgb24> image, Stream stream, string extension, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentNullException.ThrowIfNull(stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.SaveRgb24(image, stream, extension), cancellationToken);
+        }
+
+        /// <summary>异步保存 Rgba32 图像。</summary>
+        public static Task SaveAsync(Image<Rgba32> image, string path, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentException.ThrowIfNullOrEmpty(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.SaveRgba32(image, path), cancellationToken);
+        }
+
+        /// <summary>异步保存 Rgba32 图像到流。</summary>
+        public static Task SaveAsync(Image<Rgba32> image, Stream stream, string extension, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentNullException.ThrowIfNull(stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.SaveRgba32(image, stream, extension), cancellationToken);
+        }
+
+        /// <summary>异步保存图像帧（可按调用传 <paramref name="options"/>）。</summary>
+        public static Task SaveAsync(ImageFrame frame, string path, SaveOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            ArgumentException.ThrowIfNullOrEmpty(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.Save(frame, path, options?.Clone()), cancellationToken);
+        }
+
+        /// <summary>异步保存图像帧到流。</summary>
+        public static Task SaveAsync(ImageFrame frame, Stream stream, string extension, SaveOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            ArgumentNullException.ThrowIfNull(stream);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => Configuration.Default.Save(frame, stream, extension, options?.Clone()), cancellationToken);
         }
 
         /// <summary>

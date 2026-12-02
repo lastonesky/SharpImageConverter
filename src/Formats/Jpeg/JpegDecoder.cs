@@ -1,11 +1,17 @@
-﻿using System.Buffers;
+using System.Buffers;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace SharpImageConverter.Formats.Jpeg;
 
+/// <summary>
+/// 表示 JpegDecoder。
+/// </summary>
 public static partial class JpegDecoder
 {
+    /// <summary>
+    /// 执行 Decode 操作。
+    /// </summary>
     public static JpegImage Decode(ReadOnlySpan<byte> data, bool useFloatingPointIdct = false)
     {
         var parser = new Parser(data, useFloatingPointIdct);
@@ -31,6 +37,9 @@ public static partial class JpegDecoder
         return parser.ParseHeadersForRows(out scan, out entropyOffset);
     }
 
+    /// <summary>
+    /// 执行 Decode 操作。
+    /// </summary>
     public static JpegImage Decode(Stream stream, bool useFloatingPointIdct = false)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -63,6 +72,9 @@ public static partial class JpegDecoder
         return await parser.DecodeAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 执行 StreamingDecodeResult 操作。
+    /// </summary>
     public readonly record struct StreamingDecodeResult(JpegImage Image, byte[]? ExifRaw, int ExifOrientation);
 
     private static byte[] ReadAllBytesFromStreamPooled(Stream stream)
@@ -208,12 +220,12 @@ public static partial class JpegDecoder
                         state.ParseSof(marker, ReadSegmentSpan());
                         break;
                     case JpegMarker.SOS:
-                    {
-                        ReadOnlySpan<byte> segment = ReadSegment(out int segmentStart, out int segmentLength);
-                        scan = state.ParseSosHeader(segment);
-                        entropyOffset = segmentStart + segmentLength;
-                        return state;
-                    }
+                        {
+                            ReadOnlySpan<byte> segment = ReadSegment(out int segmentStart, out int segmentLength);
+                            scan = state.ParseSosHeader(segment);
+                            entropyOffset = segmentStart + segmentLength;
+                            return state;
+                        }
                     default:
                         if (marker is >= JpegMarker.RST0 and <= JpegMarker.RST7)
                         {

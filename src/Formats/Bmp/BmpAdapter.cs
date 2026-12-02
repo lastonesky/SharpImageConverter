@@ -61,5 +61,37 @@ namespace SharpImageConverter.Formats.Bmp
         {
             BmpWriter.Write24(stream, image.Width, image.Height, image.Buffer, image.Metadata);
         }
+
+        /// <summary>
+        /// 按调用方选项写入 BMP。8bpp 时先转灰度（沿用 <see cref="SimdHelper.GrayscaleRgb24InPlace"/> 的口径）。
+        /// </summary>
+        public void EncodeRgb24(Stream stream, Image<Rgb24> image, SaveOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            int? bpp = options.Bmp?.BitsPerPixel;
+            if (bpp is 8)
+            {
+                byte[] gray = ToGray8(image.Buffer);
+                BmpWriter.Write8(stream, image.Width, image.Height, gray);
+                return;
+            }
+            if (bpp is not (null or 24))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), "BMP 只支持 8 或 24 位输出");
+            }
+            BmpWriter.Write24(stream, image.Width, image.Height, image.Buffer, image.Metadata);
+        }
+
+        private static byte[] ToGray8(byte[] rgb)
+        {
+            var copy = (byte[])rgb.Clone();
+            SimdHelper.GrayscaleRgb24InPlace(copy);
+            var gray = GC.AllocateUninitializedArray<byte>(copy.Length / 3);
+            for (int i = 0, p = 0; i < gray.Length; i++, p += 3)
+            {
+                gray[i] = copy[p];
+            }
+            return gray;
+        }
     }
 }

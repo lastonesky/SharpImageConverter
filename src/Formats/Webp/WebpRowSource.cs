@@ -274,23 +274,23 @@ internal sealed class WebpRowSource : IRowImageSource
             switch (id)
             {
                 case WebpChunkId.Vp8X:
-                {
-                    byte[] vp8x = ReadChunkData(stream, size);
-                    if (vp8x.Length < 10)
-                        throw new WebpContainerException("VP8X chunk 过短（至少 10 字节）");
-
-                    hasVp8X = true;
-                    byte flags = vp8x[0];
-                    if ((flags & (byte)Vp8XFlags.Animation) != 0)
                     {
-                        throw new WebpUnsupportedException(
-                            "流式逐行解码不支持动图 WebP（无需整帧缓冲的静态图像）");
+                        byte[] vp8x = ReadChunkData(stream, size);
+                        if (vp8x.Length < 10)
+                            throw new WebpContainerException("VP8X chunk 过短（至少 10 字节）");
+
+                        hasVp8X = true;
+                        byte flags = vp8x[0];
+                        if ((flags & (byte)Vp8XFlags.Animation) != 0)
+                        {
+                            throw new WebpUnsupportedException(
+                                "流式逐行解码不支持动图 WebP（无需整帧缓冲的静态图像）");
+                        }
+                        vp8xAlpha = (flags & (byte)Vp8XFlags.Alpha) != 0;
+                        canvasWidth = (vp8x[4] | (vp8x[5] << 8) | (vp8x[6] << 16)) + 1;
+                        canvasHeight = (vp8x[7] | (vp8x[8] << 8) | (vp8x[9] << 16)) + 1;
+                        break;
                     }
-                    vp8xAlpha = (flags & (byte)Vp8XFlags.Alpha) != 0;
-                    canvasWidth = (vp8x[4] | (vp8x[5] << 8) | (vp8x[6] << 16)) + 1;
-                    canvasHeight = (vp8x[7] | (vp8x[8] << 8) | (vp8x[9] << 16)) + 1;
-                    break;
-                }
                 case WebpChunkId.Anim:
                 case WebpChunkId.Anmf:
                     throw new WebpUnsupportedException(
@@ -302,47 +302,47 @@ internal sealed class WebpRowSource : IRowImageSource
                     break;
 
                 case WebpChunkId.Vp8L:
-                {
-                    byte[] payload = ReadChunkData(stream, size);
-                    if (payload.Length < 5)
-                        throw new WebpContainerException("VP8L chunk 过短（至少 5 字节帧头）");
-
-                    rowDecoder = new Vp8LRowDecoder(payload);
-                    width = rowDecoder.Width;
-                    height = rowDecoder.Height;
-
-                    // 简单格式的 alpha 来自 VP8L 帧头 bit 28；VP8X 存在时与容器语义一致，以 flags 为准。
-                    bool vp8lAlpha = (payload[4] & 0x10) != 0;
-                    hasAlpha = hasVp8X ? vp8xAlpha : vp8lAlpha;
-
-                    if (hasVp8X && (canvasWidth != width || canvasHeight != height))
                     {
-                        throw new WebpBitstreamException(
-                            $"VP8X 画布 {canvasWidth}x{canvasHeight} 与 VP8L 图像 {width}x{height} 不一致");
+                        byte[] payload = ReadChunkData(stream, size);
+                        if (payload.Length < 5)
+                            throw new WebpContainerException("VP8L chunk 过短（至少 5 字节帧头）");
+
+                        rowDecoder = new Vp8LRowDecoder(payload);
+                        width = rowDecoder.Width;
+                        height = rowDecoder.Height;
+
+                        // 简单格式的 alpha 来自 VP8L 帧头 bit 28；VP8X 存在时与容器语义一致，以 flags 为准。
+                        bool vp8lAlpha = (payload[4] & 0x10) != 0;
+                        hasAlpha = hasVp8X ? vp8xAlpha : vp8lAlpha;
+
+                        if (hasVp8X && (canvasWidth != width || canvasHeight != height))
+                        {
+                            throw new WebpBitstreamException(
+                                $"VP8X 画布 {canvasWidth}x{canvasHeight} 与 VP8L 图像 {width}x{height} 不一致");
+                        }
+                        return;
                     }
-                    return;
-                }
 
                 case WebpChunkId.Vp8:
-                {
-                    byte[] payload = ReadChunkData(stream, size);
-                    var decoder = new Vp8RowDecoder(payload);
-                    width = decoder.Width;
-                    height = decoder.Height;
-                    vp8RowDecoder = decoder;
-
-                    hasAlpha = hasVp8X && vp8xAlpha;
-                    if (hasVp8X && (canvasWidth != width || canvasHeight != height))
                     {
-                        throw new WebpBitstreamException(
-                            $"VP8X 画布 {canvasWidth}x{canvasHeight} 与 VP8 图像 {width}x{height} 不一致");
-                    }
+                        byte[] payload = ReadChunkData(stream, size);
+                        var decoder = new Vp8RowDecoder(payload);
+                        width = decoder.Width;
+                        height = decoder.Height;
+                        vp8RowDecoder = decoder;
 
-                    // 只有在容器声明 alpha 时才解码 ALPH；VP8 输出本身 A=255，与整帧路径一致。
-                    if (hasAlpha && alphPayload != null)
-                        alphaSource = new AlphRowSource(alphPayload, width, height);
-                    return;
-                }
+                        hasAlpha = hasVp8X && vp8xAlpha;
+                        if (hasVp8X && (canvasWidth != width || canvasHeight != height))
+                        {
+                            throw new WebpBitstreamException(
+                                $"VP8X 画布 {canvasWidth}x{canvasHeight} 与 VP8 图像 {width}x{height} 不一致");
+                        }
+
+                        // 只有在容器声明 alpha 时才解码 ALPH；VP8 输出本身 A=255，与整帧路径一致。
+                        if (hasAlpha && alphPayload != null)
+                            alphaSource = new AlphRowSource(alphPayload, width, height);
+                        return;
+                    }
 
                 default:
                     // ICCP / EXIF / XMP 等元数据：直接流式跳过，不分配整块缓冲。

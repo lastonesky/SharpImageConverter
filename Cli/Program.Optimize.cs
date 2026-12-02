@@ -1,4 +1,4 @@
-﻿using SharpImageConverter.Compression;
+using SharpImageConverter.Compression;
 
 namespace SharpImageConverter;
 
@@ -36,11 +36,12 @@ sealed partial class Program
         int kept = 0;
         int failed = 0;
 
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel }, file =>
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = CancelSource.Token }, file =>
         {
             string? target = null;
             try
             {
+                CancelSource.Token.ThrowIfCancellationRequested();
                 string rel = Path.GetRelativePath(inputDir, file);
                 string targetDir = options.OutputPath != null
                     ? Path.Combine(outDir, Path.GetDirectoryName(rel) ?? ".")
@@ -62,6 +63,10 @@ sealed partial class Program
                 }
                 reporter.AddFile(ToFileResult(result));
                 PrintOptimizeResult(result, reporter);
+            }
+            catch (OperationCanceledException) when (CancelSource.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -147,11 +152,12 @@ sealed partial class Program
         int failed = 0;
         var locker = new object();
 
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel }, file =>
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = CancelSource.Token }, file =>
         {
             string? target = null;
             try
             {
+                CancelSource.Token.ThrowIfCancellationRequested();
                 string rel = Path.GetRelativePath(inputDir, file);
                 string targetDir = Path.Combine(outDir, Path.GetDirectoryName(rel) ?? ".");
                 Directory.CreateDirectory(targetDir);
@@ -174,6 +180,10 @@ sealed partial class Program
                 }
                 reporter.AddFile(ToFileResult(result));
                 PrintOptimizeResult(result, reporter);
+            }
+            catch (OperationCanceledException) when (CancelSource.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

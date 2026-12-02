@@ -25,14 +25,18 @@ namespace SharpImageConverter.Core
         /// <summary>BMP</summary>
         Bmp = 5,
         /// <summary>
-        /// TIFF。仅**识别**，不提供读写：字节序头 <c>II*\0</c> / <c>MM\0*</c> 之后是 IFD 链，
-        /// 压缩方式多达十余种（LZW / PackBits / CCITT / JPEG / ZIP …），属独立工程量。
+        /// TIFF（字节序头 <c>II*\0</c> / <c>MM\0*</c>）。读写支持 8-bit 灰度/RGB、
+        /// 无压缩 / PackBits / LZW（含 Predictor=2）；CCITT/JPEG/ZIP 压缩与多页暂不支持。
         /// </summary>
         Tiff = 6,
         /// <summary>
-        /// ICO / CUR（type 1 / type 2）。仅**识别**，不提供读写。
+        /// ICO / CUR（type 1 / type 2）。读支持 PNG 嵌入与传统 DIB；写为 PNG 嵌入。
         /// </summary>
         Ico = 7,
+        /// <summary>
+        /// AVIF（ISO BMFF，<c>ftyp</c> brand <c>avif</c> / <c>avis</c>）。仅**识别**，不提供读写。
+        /// </summary>
+        Avif = 8,
     }
 
     /// <summary>
@@ -100,20 +104,22 @@ namespace SharpImageConverter.Core
             ImageFormatKind.Bmp => "BMP",
             ImageFormatKind.Tiff => "TIFF",
             ImageFormatKind.Ico => "ICO",
+            ImageFormatKind.Avif => "AVIF",
             _ => "Unknown",
         };
 
         /// <summary>
-        /// 可读写的格式清单（用于错误文案）。TIFF / ICO 能识别但不在其中。
+        /// 可读写的格式清单（用于错误文案）。AVIF 能识别但不在其中。
         /// </summary>
-        internal static string SupportedFormatList => "JPEG / PNG / BMP / GIF / WebP";
+        internal static string SupportedFormatList => "JPEG / PNG / BMP / GIF / WebP / TIFF / ICO";
 
         /// <summary>
-        /// 文件头能识别、但本库不提供读写的格式（TIFF / ICO）。
+        /// 文件头能识别、但本库不提供读写的格式（当前仅 AVIF）。
         /// 这类格式要在入口就给出「检测到 XX，但当前只支持 …」的提示，
         /// 而不是笼统的「无法识别的图像格式」。
         /// </summary>
-        internal static bool IsRecognizedButUnsupported(ImageFormatKind kind) => kind is ImageFormatKind.Tiff or ImageFormatKind.Ico;
+        internal static bool IsRecognizedButUnsupported(ImageFormatKind kind) =>
+            kind is ImageFormatKind.Avif;
 
         /// <summary>
         /// 「识别到但不支持」的统一文案。

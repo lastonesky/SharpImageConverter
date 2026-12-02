@@ -171,33 +171,33 @@ internal sealed class Vp8LRowDecoder
             switch (transform.Type)
             {
                 case Vp8LTransforms.TransformType.ColorIndexing:
-                {
-                    if (transform.Data == null)
-                        throw new WebpBitstreamException("Color Indexing transform 缺少调色板");
-                    int origWidth = transform.XSize;
-                    Vp8LTransforms.ApplyColorIndexingInverseRow(
-                        cur[..curWidth], alt[..origWidth], origWidth, transform.Data, transform.Bits);
-                    var tmp = cur;
-                    cur = alt;
-                    alt = tmp;
-                    curWidth = origWidth;
-                    break;
-                }
+                    {
+                        if (transform.Data == null)
+                            throw new WebpBitstreamException("Color Indexing transform 缺少调色板");
+                        int origWidth = transform.XSize;
+                        Vp8LTransforms.ApplyColorIndexingInverseRow(
+                            cur[..curWidth], alt[..origWidth], origWidth, transform.Data, transform.Bits);
+                        var tmp = cur;
+                        cur = alt;
+                        alt = tmp;
+                        curWidth = origWidth;
+                        break;
+                    }
                 case Vp8LTransforms.TransformType.SubtractGreen:
                     Vp8LTransforms.ApplySubtractGreenInverseRow(cur, 0, curWidth);
                     break;
                 case Vp8LTransforms.TransformType.CrossColor:
-                {
-                    if (transform.Data == null)
-                        throw new WebpBitstreamException("Cross-color transform 缺少乘数数据");
-                    if (curWidth != transform.XSize)
-                        throw new WebpBitstreamException(
-                            $"Cross-color 行宽 {curWidth} 与 transform 宽度 {transform.XSize} 不符");
-                    int tilesPerRow = (transform.XSize + (1 << transform.Bits) - 1) >> transform.Bits;
-                    Vp8LTransforms.ApplyColorTransformInverseRow(
-                        cur, 0, curWidth, transform.Data, tilesPerRow, y, transform.Bits);
-                    break;
-                }
+                    {
+                        if (transform.Data == null)
+                            throw new WebpBitstreamException("Cross-color transform 缺少乘数数据");
+                        if (curWidth != transform.XSize)
+                            throw new WebpBitstreamException(
+                                $"Cross-color 行宽 {curWidth} 与 transform 宽度 {transform.XSize} 不符");
+                        int tilesPerRow = (transform.XSize + (1 << transform.Bits) - 1) >> transform.Bits;
+                        Vp8LTransforms.ApplyColorTransformInverseRow(
+                            cur, 0, curWidth, transform.Data, tilesPerRow, y, transform.Bits);
+                        break;
+                    }
                 case Vp8LTransforms.TransformType.Predictor:
                     ApplyPredictorRow(cur, curWidth, transform, y);
                     break;

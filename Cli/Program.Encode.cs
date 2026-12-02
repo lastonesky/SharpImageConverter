@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using SharpImageConverter.Compression;
 using SharpImageConverter.Core;
 using SharpImageConverter.Formats.Gif;

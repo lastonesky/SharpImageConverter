@@ -498,7 +498,8 @@ namespace SharpImageConverter.Tests
                 {
                     var img = Helpers.TestImageFactory.CreateGradient(24, 24);
                     SharpImageConverter.Formats.Png.PngWriter.Write(ms, img.Width, img.Height, img.Buffer, img.Metadata);
-                    File.WriteAllBytes(input, ms.ToArray());                }
+                    File.WriteAllBytes(input, ms.ToArray());
+                }
 
                 // 默认口径：仍被隐式转成 JPEG
                 var plain = RunCli(input, converted);

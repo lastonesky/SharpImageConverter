@@ -1,12 +1,14 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using SharpImageConverter;
 using SharpImageConverter.Formats;
 using SharpImageConverter.Formats.Bmp;
 using SharpImageConverter.Formats.Gif;
+using SharpImageConverter.Formats.Ico;
 using SharpImageConverter.Formats.Jpeg;
 using SharpImageConverter.Formats.Png;
+using SharpImageConverter.Formats.Tiff;
 using SharpImageConverter.Formats.Webp;
 
 namespace SharpImageConverter.Core
@@ -58,9 +60,24 @@ namespace SharpImageConverter.Core
                 new GifEncoderAdapter(),
                 new GifDecoderRgbaAdapter(),
                 new GifEncoderAdapterRgba());
+            cfg.Register(
+                new TiffFormat(),
+                new TiffDecoderAdapter(),
+                new TiffEncoderAdapter());
+            // ICO 只有 RGBA 编解码器：分步注册，避免 Register 要求 Rgb24 实现。
+            cfg.RegisterFormat(new IcoFormat());
+            cfg.RegisterDecoderRgba<IcoFormat>(new IcoDecoderAdapter());
+            cfg.RegisterEncoderRgba<IcoFormat>(new IcoEncoderAdapter());
             return cfg;
         }
 
+        /// <summary>一次性注册一个格式的探针、RGB24 编解码器与（可选的）RGBA32 编解码器。</summary>
+        /// <param name="format">格式探针（扩展名与 magic 识别）</param>
+        /// <param name="decoder">RGB24 解码器</param>
+        /// <param name="encoder">RGB24 编码器</param>
+        /// <param name="decoderRgba">RGBA32 解码器；为 null 时 RGBA 接口回退到 RGB24 实现</param>
+        /// <param name="encoderRgba">RGBA32 编码器；为 null 时 RGBA 接口回退到 RGB24 实现</param>
+        /// <param name="prepend">是否把探针插到列表最前（用于覆盖内置格式的探测优先级）</param>
         public void Register(
             IImageFormat format,
             IImageDecoder decoder,
@@ -86,30 +103,37 @@ namespace SharpImageConverter.Core
             }
         }
 
+        /// <summary>只注册格式探针（用于仅识别、或后续再补编解码器的场景）。</summary>
+        /// <param name="format">格式探针</param>
+        /// <param name="prepend">是否插到探测列表最前</param>
         public void RegisterFormat(IImageFormat format, bool prepend = false)
         {
             ArgumentNullException.ThrowIfNull(format);
             UpsertFormat(format, prepend);
         }
 
+        /// <summary>为 <typeparamref name="TFormat"/> 注册（或替换）RGB24 解码器。</summary>
         public void RegisterDecoder<TFormat>(IImageDecoder decoder) where TFormat : IImageFormat
         {
             ArgumentNullException.ThrowIfNull(decoder);
             _decoders[typeof(TFormat)] = decoder;
         }
 
+        /// <summary>为 <typeparamref name="TFormat"/> 注册（或替换）RGB24 编码器。</summary>
         public void RegisterEncoder<TFormat>(IImageEncoder encoder) where TFormat : IImageFormat
         {
             ArgumentNullException.ThrowIfNull(encoder);
             _encoders[typeof(TFormat)] = encoder;
         }
 
+        /// <summary>为 <typeparamref name="TFormat"/> 注册（或替换）RGBA32 解码器。</summary>
         public void RegisterDecoderRgba<TFormat>(IImageDecoderRgba decoder) where TFormat : IImageFormat
         {
             ArgumentNullException.ThrowIfNull(decoder);
             _decodersRgba[typeof(TFormat)] = decoder;
         }
 
+        /// <summary>为 <typeparamref name="TFormat"/> 注册（或替换）RGBA32 编码器。</summary>
         public void RegisterEncoderRgba<TFormat>(IImageEncoderRgba encoder) where TFormat : IImageFormat
         {
             ArgumentNullException.ThrowIfNull(encoder);
@@ -317,7 +341,8 @@ namespace SharpImageConverter.Core
         {
             options ??= EmptySaveOptions;
 
-            if (HasAlpha(frame.PixelFormat) && _encodersRgba.TryGetValue(formatType, out var encoderRgba))
+            if (_encodersRgba.TryGetValue(formatType, out var encoderRgba)
+                && (HasAlpha(frame.PixelFormat) || !_encoders.ContainsKey(formatType)))
             {
                 encoderRgba.EncodeRgba32(stream, AsRgba32Image(frame.ToRgba32()), options);
                 return;
@@ -343,6 +368,9 @@ namespace SharpImageConverter.Core
         private static Image<Rgba32> AsRgba32Image(ImageFrame frame)
             => new(frame.Width, frame.Height, frame.Pixels, frame.Metadata);
 
+        /// <summary>
+        /// 执行 SaveGray8 操作。
+        /// </summary>
         public void SaveGray8(Image<Gray8> image, string path)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();

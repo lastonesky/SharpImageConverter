@@ -1,0 +1,61 @@
+name: nightly
+
+# 夜间门禁：跑 CI 里刻意跳过的重活——Category=Slow 的大图用例、
+# PublishAot / PublishTrimmed 兼容性校验。失败不阻断日常 PR，但每天早上
+# 给仓库维护者一个明确信号：昂贵的路径是否仍然健康。
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # UTC 03:17，避开整点拥堵
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  slow-tests:
+    name: slow tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-15]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet build SharpImageConvert.slnx -c Release
+      - name: Test (all, including Slow)
+        run: dotnet test --solution SharpImageConvert.slnx -c Release --no-build
+
+  aot-trim-check:
+    name: AOT / trim compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Publish trimmed
+        # 库本身 IsTrimmable=true：trim 分析器会在构建期报 IL2xxx，
+        # 这一步再验证实际 publish 不产生运行时缺失。
+        run: dotnet publish src/SharpImageConverter.csproj -c Release -p:PublishTrimmed=true -p:SelfContained=false -o ./artifacts/trimmed
+      - name: Publish AOT (CLI)
+        # CLI 是本库 AOT 兼容性的最真实消费者：把整个处理管线
+        # （含 SIMD 分派与编解码注册）编成 native 二进制。
+        run: dotnet publish Cli/SharpImageConverter.Cli.csproj -c Release -p:PublishAot=true -p:SelfContained=true -o ./artifacts/aot
+      - name: Smoke test AOT binary
+        run: ./artifacts/aot/SharpImageConverter.Cli --help

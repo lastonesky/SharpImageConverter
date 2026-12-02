@@ -53,6 +53,11 @@ jobs:
       - name: Build
         run: dotnet build SharpImageConvert.slnx -c Release
 
+      - name: Verify formatting
+        # 门禁：格式漂移不再靠人工 review 发现。放到 Build 之后让 restore 先完成，
+        # --no-restore 避免重复拉包；--verify-no-changes 有差异时直接非零退出。
+        run: dotnet format SharpImageConvert.slnx --verify-no-changes --no-restore
+
       # 只跑快速集：143MP 用例标了 Category=Slow，单机要几十秒且吃内存，不适合每次 PR 都跑。
       - name: Test (fast)
         run: dotnet test --solution SharpImageConvert.slnx -c Release --filter "Category!=Slow"

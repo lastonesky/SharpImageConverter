@@ -203,7 +203,7 @@ namespace SharpImageConverter.Tests
             Directory.CreateDirectory(dir);
             try
             {
-                string path = Path.Combine(dir, "out.tiff");
+                string path = Path.Combine(dir, "out.avif");
                 var frame = new ImageFrame(2, 2, new byte[2 * 2 * 3]);
 
                 Assert.Throws<NotSupportedException>(() => Configuration.Default.Save(frame, path));

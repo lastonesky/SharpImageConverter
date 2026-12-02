@@ -326,22 +326,21 @@ namespace SharpImageConverter.Tests
         }
 
         /// <summary>
-        /// 未支持的格式（TIFF / ICO）即便不提供读写，也要**识别出来并报名字**，
-        /// 让调用方区分「文件是 TIFF，本库不支持」与「这根本不是图像」。
+        /// AVIF 能识别但不提供读写：必须报出格式名而不是笼统的「无法识别」。
+        /// TIFF / ICO 现已支持基础读写，不再属于「识别到但不支持」的格式。
         /// </summary>
-        [Theory]
-        [InlineData("tiff", new byte[] { 0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00 }, "TIFF")]
-        [InlineData("tiff", new byte[] { 0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x10 }, "TIFF")]
-        [InlineData("ico", new byte[] { 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00 }, "ICO")]
-        [InlineData("cur", new byte[] { 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00 }, "ICO")]
-        public void Identify_Recognized_But_Unsupported_Format_Names_Itself(string ext, byte[] header, string expectedName)
+        [Fact]
+        public void Identify_Recognized_But_Unsupported_Format_Names_Itself()
         {
-            string path = NewTemp("." + ext);
+            // ftyp + avif brand（ISO BMFF 头）
+            byte[] header = [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p',
+                (byte)'a', (byte)'v', (byte)'i', (byte)'f', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            string path = NewTemp(".avif");
             try
             {
                 File.WriteAllBytes(path, header);
                 var ex = Assert.Throws<NotSupportedException>(() => Image.Identify(path));
-                Assert.Contains(expectedName, ex.Message, StringComparison.Ordinal);
+                Assert.Contains("AVIF", ex.Message, StringComparison.Ordinal);
                 Assert.Contains("JPEG", ex.Message, StringComparison.Ordinal); // 顺带给出支持的格式
             }
             finally

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Buffers;
 using System.IO;
@@ -48,11 +48,17 @@ public class PngDecoder
     /// </summary>
     public byte InterlaceMethod { get; private set; }
 
+    /// <summary>
+    /// 获取或设置 ValidateChunkCrc。
+    /// </summary>
     public bool ValidateChunkCrc { get; set; }
 
     private byte[]? _palette;
     private byte[]? _transparency;
     private ImageMetadata _metadata = new ImageMetadata();
+    /// <summary>
+    /// 获取或设置 Metadata。
+    /// </summary>
     public ImageMetadata Metadata => _metadata;
     private const uint TypeIHDR = 0x49484452;
     private const uint TypePLTE = 0x504C5445;
@@ -622,7 +628,7 @@ public class PngDecoder
     {
         // Calculate bytes per pixel
         int bpp = GetBytesPerPixel();
-        
+
         if (InterlaceMethod == 0)
         {
             return ProcessPass(rawData, Width, Height, bpp);
@@ -656,7 +662,7 @@ public class PngDecoder
         // Pass 5: start (0,2), step (2,4)
         // Pass 6: start (1,0), step (2,2)
         // Pass 7: start (0,1), step (1,2)
-        
+
         int[] startX = Adam7StartX;
         int[] startY = Adam7StartY;
         int[] stepX = Adam7StepX;
@@ -670,8 +676,8 @@ public class PngDecoder
         // For now, let's target 24-bit RGB output to match existing Jpeg2Bmp capability.
         // Transparent pixels will be blended with white or black? Or just dropped?
         // Let's output RGB, composition with background if needed.
-        
-        byte[] finalImage = new byte[Width * Height * 3]; 
+
+        byte[] finalImage = new byte[Width * Height * 3];
         int dataOffset = 0;
 
         for (int pass = 0; pass < 7; pass++)
@@ -1702,7 +1708,7 @@ public class PngDecoder
                         break;
                     case 6: // Truecolor + Alpha
                         {
-                             if (BitDepth == 8)
+                            if (BitDepth == 8)
                             {
                                 int idx = bitOffset / 8;
                                 r = row[idx];
@@ -2023,104 +2029,104 @@ public class PngDecoder
                 switch (ColorType)
                 {
                     case 0:
-                    {
-                        int val = ReadBits(data, rowStart, ref bitOffset, BitDepth);
-                        val = ScaleTo8Bit(val, BitDepth);
-                        r = g = b = (byte)val;
-                        if (_transparency != null && _transparency.Length >= 2)
                         {
-                            int t = (_transparency[0] << 8) | _transparency[1];
-                            int ts = BitDepth == 16 ? (t >> 8) : t;
-                            a = (val == ts) ? (byte)0 : (byte)255;
-                        }
-                    }
-                    break;
-                    case 2:
-                    {
-                        if (BitDepth == 8)
-                        {
-                            int idx = bitOffset / 8;
-                            r = row[idx];
-                            g = row[idx + 1];
-                            b = row[idx + 2];
-                            bitOffset += 24;
-                            if (_transparency != null && _transparency.Length >= 6)
+                            int val = ReadBits(data, rowStart, ref bitOffset, BitDepth);
+                            val = ScaleTo8Bit(val, BitDepth);
+                            r = g = b = (byte)val;
+                            if (_transparency != null && _transparency.Length >= 2)
                             {
-                                byte tr = _transparency[1];
-                                byte tg = _transparency[3];
-                                byte tb = _transparency[5];
-                                a = (r == tr && g == tg && b == tb) ? (byte)0 : (byte)255;
+                                int t = (_transparency[0] << 8) | _transparency[1];
+                                int ts = BitDepth == 16 ? (t >> 8) : t;
+                                a = (val == ts) ? (byte)0 : (byte)255;
                             }
                         }
-                        else
+                        break;
+                    case 2:
                         {
-                            int idx = bitOffset / 8;
-                            r = row[idx];
-                            g = row[idx + 2];
-                            b = row[idx + 4];
-                            bitOffset += 48;
+                            if (BitDepth == 8)
+                            {
+                                int idx = bitOffset / 8;
+                                r = row[idx];
+                                g = row[idx + 1];
+                                b = row[idx + 2];
+                                bitOffset += 24;
+                                if (_transparency != null && _transparency.Length >= 6)
+                                {
+                                    byte tr = _transparency[1];
+                                    byte tg = _transparency[3];
+                                    byte tb = _transparency[5];
+                                    a = (r == tr && g == tg && b == tb) ? (byte)0 : (byte)255;
+                                }
+                            }
+                            else
+                            {
+                                int idx = bitOffset / 8;
+                                r = row[idx];
+                                g = row[idx + 2];
+                                b = row[idx + 4];
+                                bitOffset += 48;
+                            }
                         }
-                    }
-                    break;
+                        break;
                     case 3:
-                    {
-                        int index = ReadBits(data, rowStart, ref bitOffset, BitDepth);
-                        if (_palette != null && index * 3 + 2 < _palette.Length)
                         {
-                            r = _palette[index * 3];
-                            g = _palette[index * 3 + 1];
-                            b = _palette[index * 3 + 2];
+                            int index = ReadBits(data, rowStart, ref bitOffset, BitDepth);
+                            if (_palette != null && index * 3 + 2 < _palette.Length)
+                            {
+                                r = _palette[index * 3];
+                                g = _palette[index * 3 + 1];
+                                b = _palette[index * 3 + 2];
+                            }
+                            if (_transparency != null && index < _transparency.Length)
+                            {
+                                a = _transparency[index];
+                            }
                         }
-                        if (_transparency != null && index < _transparency.Length)
-                        {
-                            a = _transparency[index];
-                        }
-                    }
-                    break;
+                        break;
                     case 4:
-                    {
-                        if (BitDepth == 8)
                         {
-                            int idx = bitOffset / 8;
-                            byte v = row[idx];
-                            byte al = row[idx + 1];
-                            bitOffset += 16;
-                            r = g = b = v;
-                            a = al;
+                            if (BitDepth == 8)
+                            {
+                                int idx = bitOffset / 8;
+                                byte v = row[idx];
+                                byte al = row[idx + 1];
+                                bitOffset += 16;
+                                r = g = b = v;
+                                a = al;
+                            }
+                            else
+                            {
+                                int idx = bitOffset / 8;
+                                byte v = row[idx];
+                                byte al = row[idx + 2];
+                                bitOffset += 32;
+                                r = g = b = v;
+                                a = al;
+                            }
                         }
-                        else
-                        {
-                            int idx = bitOffset / 8;
-                            byte v = row[idx];
-                            byte al = row[idx + 2];
-                            bitOffset += 32;
-                            r = g = b = v;
-                            a = al;
-                        }
-                    }
-                    break;
+                        break;
                     case 6:
-                    {
-                        if (BitDepth == 8)
                         {
-                            int idx = bitOffset / 8;
-                            r = row[idx];
-                            g = row[idx + 1];
-                            b = row[idx + 2];
-                            a = row[idx + 3];
-                            bitOffset += 32;
+                            if (BitDepth == 8)
+                            {
+                                int idx = bitOffset / 8;
+                                r = row[idx];
+                                g = row[idx + 1];
+                                b = row[idx + 2];
+                                a = row[idx + 3];
+                                bitOffset += 32;
+                            }
+                            else
+                            {
+                                int idx = bitOffset / 8;
+                                r = row[idx];
+                                g = row[idx + 2];
+                                b = row[idx + 4];
+                                a = row[idx + 6];
+                                bitOffset += 64;
+                            }
                         }
-                        else
-                        {
-                            int idx = bitOffset / 8;
-                            r = row[idx];
-                            g = row[idx + 2];
-                            b = row[idx + 4];
-                            a = row[idx + 6];
-                            bitOffset += 64;
-                        }
-                    }
-                    break;
+                        break;
                 }
                 rgba[dstIdx++] = r;
                 rgba[dstIdx++] = g;

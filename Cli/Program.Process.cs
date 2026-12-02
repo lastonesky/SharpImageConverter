@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using SharpImageConverter.Compression;
 using SharpImageConverter.Core;
@@ -33,11 +33,12 @@ sealed partial class Program
         }
         int success = 0, fail = 0;
         var locker = new object();
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel }, file =>
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = CancelSource.Token }, file =>
         {
             string? resolved = null;
             try
             {
+                CancelSource.Token.ThrowIfCancellationRequested();
                 string rel = Path.GetRelativePath(inputDir, file);
                 string targetDir = options.OutputPath != null ? Path.Combine(outDir, Path.GetDirectoryName(rel) ?? ".") : Path.GetDirectoryName(file) ?? ".";
                 Directory.CreateDirectory(targetDir);
@@ -61,6 +62,11 @@ sealed partial class Program
                     OptimizedSize = File.Exists(resolved) ? new FileInfo(resolved).Length : 0,
                 });
                 lock (locker) success++;
+            }
+            catch (OperationCanceledException) when (CancelSource.IsCancellationRequested)
+            {
+                // Ctrl+C：不把取消当成该文件失败，让 Parallel.ForEach 的取消正常冒泡。
+                throw;
             }
             catch (Exception ex)
             {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,6 +12,9 @@ using SharpImageConverter.Core;
 
 namespace SharpImageConverter.Formats.Gif
 {
+    /// <summary>
+    /// 执行 GifAnimation 操作。
+    /// </summary>
     public sealed class GifAnimation(
         IReadOnlyList<Image<Rgb24>> frames,
         IReadOnlyList<int> frameDurationsMs,
@@ -19,8 +22,17 @@ namespace SharpImageConverter.Formats.Gif
         bool compositeFullyOpaque = false,
         IReadOnlyList<Image<Rgba32>>? rgbaFrames = null)
     {
+        /// <summary>
+        /// 获取或设置 Frames。
+        /// </summary>
         public IReadOnlyList<Image<Rgb24>> Frames { get; } = frames;
+        /// <summary>
+        /// 获取或设置 FrameDurationsMs。
+        /// </summary>
         public IReadOnlyList<int> FrameDurationsMs { get; } = frameDurationsMs;
+        /// <summary>
+        /// 获取或设置 LoopCount。
+        /// </summary>
         public int LoopCount { get; } = loopCount;
 
         /// <summary>
@@ -75,12 +87,18 @@ namespace SharpImageConverter.Formats.Gif
         /// </summary>
         private static long Now(GifTiming? timing) => timing is null ? 0 : Stopwatch.GetTimestamp();
 
+        /// <summary>
+        /// 执行 DecodeAnimationRgb24 操作。
+        /// </summary>
         public GifAnimation DecodeAnimationRgb24(string path)
         {
             using var fs = File.OpenRead(path);
             return DecodeAnimationRgb24(fs);
         }
 
+        /// <summary>
+        /// 执行 DecodeAnimationRgb24 操作。
+        /// </summary>
         public GifAnimation DecodeAnimationRgb24(Stream stream, bool requireComplete = false)
         {
             var context = new DecodeContext(stream, DecodeMode.Animation) { RequireComplete = requireComplete };
@@ -97,6 +115,9 @@ namespace SharpImageConverter.Formats.Gif
             return DecodeAnimationRgba32(fs);
         }
 
+        /// <summary>
+        /// 执行 DecodeAnimationRgba32 操作。
+        /// </summary>
         public GifAnimation DecodeAnimationRgba32(Stream stream, bool requireComplete = false)
         {
             var context = new DecodeContext(stream, DecodeMode.AnimationRgba) { RequireComplete = requireComplete };
@@ -105,6 +126,9 @@ namespace SharpImageConverter.Formats.Gif
                 context.FirstFrameFullyOpaque, context.RgbaFrames);
         }
 
+        /// <summary>
+        /// 执行 DecodeRgb24 操作。
+        /// </summary>
         public Image<Rgb24> DecodeRgb24(string path)
         {
             using var fs = File.OpenRead(path);
@@ -125,12 +149,18 @@ namespace SharpImageConverter.Formats.Gif
         // 可选参数会让签名与接口成员不匹配，这里显式实现接口（等同 requireComplete: false）。
         Image<Rgb24> IImageDecoder.DecodeRgb24(Stream stream) => DecodeRgb24(stream, requireComplete: false);
 
+        /// <summary>
+        /// 执行 DecodeRgba32 操作。
+        /// </summary>
         public Image<Rgba32> DecodeRgba32(string path)
         {
             using var fs = File.OpenRead(path);
             return DecodeRgba32(fs);
         }
 
+        /// <summary>
+        /// 执行 DecodeRgba32 操作。
+        /// </summary>
         public Image<Rgba32> DecodeRgba32(Stream stream, bool requireComplete = false)
         {
             var context = new DecodeContext(stream, DecodeMode.Rgba32) { RequireComplete = requireComplete };
@@ -139,7 +169,13 @@ namespace SharpImageConverter.Formats.Gif
         }
 
         // Keep compatibility with existing API if needed
+        /// <summary>
+        /// 执行 DecodeAllFrames 操作。
+        /// </summary>
         public List<Image<Rgb24>> DecodeAllFrames(Stream stream) => [.. DecodeAnimationRgb24(stream).Frames];
+        /// <summary>
+        /// 执行 DecodeAllFrames 操作。
+        /// </summary>
         public List<Image<Rgb24>> DecodeAllFrames(string path) => [.. DecodeAnimationRgb24(path).Frames];
 
         private class DecodeContext(Stream stream, DecodeMode mode)
@@ -400,7 +436,7 @@ namespace SharpImageConverter.Formats.Gif
                     long td0 = Now(timing);
                     if (disposal == 2) // Restore to background
                     {
-                        FillRect(canvas, width, height, ix, iy, iw, ih, rgbaMode, hasGct ? gct[bgIndex*3] : (byte)0, hasGct ? gct[bgIndex*3+1] : (byte)0, hasGct ? gct[bgIndex*3+2] : (byte)0);
+                        FillRect(canvas, width, height, ix, iy, iw, ih, rgbaMode, hasGct ? gct[bgIndex * 3] : (byte)0, hasGct ? gct[bgIndex * 3 + 1] : (byte)0, hasGct ? gct[bgIndex * 3 + 2] : (byte)0);
                     }
                     else if (disposal == 3 && backBuffer != null) // Restore to previous
                     {
@@ -487,13 +523,13 @@ namespace SharpImageConverter.Formats.Gif
                                     {
                                         int pOff = idx * 3;
                                         canvas[dOff] = pal[pOff];
-                                        canvas[dOff+1] = pal[pOff+1];
-                                        canvas[dOff+2] = pal[pOff+2];
-                                        if (rgba) canvas[dOff+3] = 255;
+                                        canvas[dOff + 1] = pal[pOff + 1];
+                                        canvas[dOff + 2] = pal[pOff + 2];
+                                        if (rgba) canvas[dOff + 3] = 255;
                                     }
                                     else if (rgba && idx == trans && !compositeTransparent)
                                     {
-                                        canvas[dOff+3] = 0;
+                                        canvas[dOff + 3] = 0;
                                     }
                                 }
                             }
@@ -521,13 +557,13 @@ namespace SharpImageConverter.Formats.Gif
                             {
                                 int pOff = idx * 3;
                                 canvas[dOff] = pal[pOff];
-                                canvas[dOff+1] = pal[pOff+1];
-                                canvas[dOff+2] = pal[pOff+2];
-                                if (rgba) canvas[dOff+3] = 255;
+                                canvas[dOff + 1] = pal[pOff + 1];
+                                canvas[dOff + 2] = pal[pOff + 2];
+                                if (rgba) canvas[dOff + 3] = 255;
                             }
                             else if (rgba && idx == trans && !compositeTransparent)
                             {
-                                canvas[dOff+3] = 0;
+                                canvas[dOff + 3] = 0;
                             }
                         }
                     }
@@ -550,8 +586,8 @@ namespace SharpImageConverter.Formats.Gif
                     if (dx < w)
                     {
                         int dOff = rowOff + dx * comp;
-                        canvas[dOff] = r; canvas[dOff+1] = g; canvas[dOff+2] = b;
-                        if (rgba) canvas[dOff+3] = 255;
+                        canvas[dOff] = r; canvas[dOff + 1] = g; canvas[dOff + 2] = b;
+                        if (rgba) canvas[dOff + 3] = 255;
                     }
                 }
             }

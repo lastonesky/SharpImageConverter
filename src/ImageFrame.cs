@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using SharpImageConverter.Formats.Jpeg;
 using SharpImageConverter.Formats.Png;
 using SharpImageConverter.Formats.Webp;
@@ -56,6 +58,9 @@ public sealed class ImageFrame
     /// </summary>
     public byte[] Pixels { get; }
 
+    /// <summary>
+    /// 获取或设置 Metadata。
+    /// </summary>
     public ImageMetadata Metadata { get; }
 
     private ImagePixelFormat _pixelFormat;
@@ -93,6 +98,67 @@ public sealed class ImageFrame
         ImagePixelFormat.Rgba32 => 4,
         _ => throw new NotSupportedException($"不支持的像素格式：{format}")
     };
+
+    /// <summary>
+    /// 从带 stride 的外部缓冲区借用（或复制）像素创建帧。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 当 <paramref name="stride"/> 恰好等于 <c>width * 每像素字节数</c> 且内存段正好是一个
+    /// <see cref="byte"/> 数组的完整区间时，直接共享该数组（零拷贝）。
+    /// 其余情况（带行对齐 padding、数组切片）会逐行复制成紧打包缓冲——这是当前编解码器
+    /// 统一假设「Pixels.Length == width*height*bpp」的代价。
+    /// </para>
+    /// <para>
+    /// 返回的帧始终是紧打包的；外部缓冲在零拷贝路径上被后续修改会同时改变本帧。
+    /// </para>
+    /// </remarks>
+    /// <param name="memory">外部像素缓冲区（至少 stride * height 字节）</param>
+    /// <param name="width">宽度</param>
+    /// <param name="height">高度</param>
+    /// <param name="stride">行跨度（字节），必须 ≥ width * bpp</param>
+    /// <param name="pixelFormat">像素格式</param>
+    /// <param name="metadata">可选元数据</param>
+    public static ImageFrame FromMemory(
+        ReadOnlyMemory<byte> memory,
+        int width,
+        int height,
+        int stride,
+        ImagePixelFormat pixelFormat = ImagePixelFormat.Rgb24,
+        ImageMetadata? metadata = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width, nameof(width));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height, nameof(height));
+
+        int bpp = GetBytesPerPixel(pixelFormat);
+        int rowBytes = checked(width * bpp);
+        if (stride < rowBytes)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stride), $"stride 必须至少为 {rowBytes} 字节");
+        }
+        long required = (long)stride * (height - 1) + rowBytes;
+        if (memory.Length < required)
+        {
+            throw new ArgumentException($"缓冲区至少需要 {required} 字节，实际 {memory.Length}", nameof(memory));
+        }
+
+        if (stride == rowBytes
+            && MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment)
+            && segment.Array != null
+            && segment.Offset == 0
+            && segment.Count == segment.Array.Length)
+        {
+            return new ImageFrame(width, height, segment.Array, pixelFormat, metadata);
+        }
+
+        byte[] packed = GC.AllocateUninitializedArray<byte>(checked(width * height * bpp));
+        ReadOnlySpan<byte> src = memory.Span;
+        for (int y = 0; y < height; y++)
+        {
+            src.Slice(y * stride, rowBytes).CopyTo(packed.AsSpan(y * rowBytes, rowBytes));
+        }
+        return new ImageFrame(width, height, packed, pixelFormat, metadata);
+    }
 
     /// <summary>
     /// 从指定路径加载图像（自动根据扩展名识别格式）
@@ -353,6 +419,9 @@ public sealed class ImageFrame
         return LoadJpeg(stream, useStreamingDecoder: false, useFloatingPointIdct: false);
     }
 
+    /// <summary>
+    /// 执行 LoadJpeg 操作。
+    /// </summary>
     public static ImageFrame LoadJpeg(Stream stream, bool useStreamingDecoder, bool useFloatingPointIdct = false, bool requireEoi = false)
     {
         if (!useStreamingDecoder)
@@ -386,6 +455,63 @@ public sealed class ImageFrame
         }
 
         return new ImageFrame(jpeg.Width, jpeg.Height, rgbStream, metadata: jpeg.Metadata);
+    }
+
+    /// <summary>
+    /// 异步从 JPEG 流加载图像帧（真正的 async，不经 <c>GetAwaiter().GetResult()</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 只有流式解码路径提供真正的异步实现（逐段 await Stream.ReadAsync）；
+    /// 非流式路径走线程池包装以保持调用方线程不被 CPU 密集解码阻塞。
+    /// </remarks>
+    public static async Task<ImageFrame> LoadJpegAsync(
+        Stream stream,
+        bool useStreamingDecoder = true,
+        bool useFloatingPointIdct = false,
+        bool requireEoi = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!useStreamingDecoder)
+        {
+            return await Task.Run(() => LoadJpeg(stream, useStreamingDecoder: false, useFloatingPointIdct), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var streaming = await JpegDecoder.DecodeFromStreamAsync(
+            stream,
+            cancellationToken: cancellationToken,
+            useFloatingPointIdct: useFloatingPointIdct,
+            requireEoi: requireEoi).ConfigureAwait(false);
+        var jpeg = streaming.Image;
+        byte[] rgb = jpeg.ToRgb24();
+        int orientation = streaming.ExifOrientation;
+        if (orientation != 1)
+        {
+            var t = ApplyExifOrientationInPlace(rgb, jpeg.Width, jpeg.Height, orientation);
+            jpeg.Metadata.Orientation = 1;
+            return new ImageFrame(t.width, t.height, t.pixels, metadata: jpeg.Metadata);
+        }
+        return new ImageFrame(jpeg.Width, jpeg.Height, rgb, metadata: jpeg.Metadata);
+    }
+
+    /// <summary>异步从 JPEG 文件加载图像帧。</summary>
+    public static async Task<ImageFrame> LoadJpegAsync(string path, bool useStreamingDecoder = true, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await LoadJpegAsync(fs, useStreamingDecoder, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>异步加载任意格式图像帧（自动嗅探）。</summary>
+    public static Task<ImageFrame> LoadAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() => Load(path), cancellationToken);
     }
 
     /// <summary>
@@ -456,12 +582,18 @@ public sealed class ImageFrame
         return new ImageFrame(img.Width, img.Height, img.Buffer);
     }
 
+    /// <summary>
+    /// 执行 LoadWebp 操作。
+    /// </summary>
     public static ImageFrame LoadWebp(string path)
     {
         using var fs = File.OpenRead(path);
         return LoadWebp(fs);
     }
 
+    /// <summary>
+    /// 执行 LoadWebp 操作。
+    /// </summary>
     public static ImageFrame LoadWebp(Stream stream)
     {
         var dec = new WebpDecoderAdapter();
@@ -681,23 +813,23 @@ public sealed class ImageFrame
             case ImagePixelFormat.Rgb24:
                 return this;
             case ImagePixelFormat.Bgr24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
-                SimdHelper.SwapRgbBgr24(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
+                    SimdHelper.SwapRgbBgr24(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
+                }
             case ImagePixelFormat.Bgra32:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
-                SimdHelper.ConvertBgra32ToRgb24(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
+                    SimdHelper.ConvertBgra32ToRgb24(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
+                }
             case ImagePixelFormat.Rgba32:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
-                SimdHelper.PackRgbaToRgb(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
+                    SimdHelper.PackRgbaToRgb(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgb24, Metadata);
+                }
             default:
                 throw new NotSupportedException($"不支持的像素格式：{PixelFormat}");
         }
@@ -713,23 +845,23 @@ public sealed class ImageFrame
             case ImagePixelFormat.Bgr24:
                 return this;
             case ImagePixelFormat.Rgb24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
-                SimdHelper.SwapRgbBgr24(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
+                    SimdHelper.SwapRgbBgr24(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
+                }
             case ImagePixelFormat.Bgra32:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
-                SimdHelper.ConvertBgra32ToBgr24(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
+                    SimdHelper.ConvertBgra32ToBgr24(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
+                }
             case ImagePixelFormat.Rgba32:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
-                SimdHelper.ConvertRgba32ToBgr24(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>((Pixels.Length / 4) * 3);
+                    SimdHelper.ConvertRgba32ToBgr24(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgr24, Metadata);
+                }
             default:
                 throw new NotSupportedException($"不支持的像素格式：{PixelFormat}");
         }
@@ -745,24 +877,24 @@ public sealed class ImageFrame
             case ImagePixelFormat.Bgra32:
                 return this;
             case ImagePixelFormat.Rgb24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
-                SimdHelper.ConvertRgb24ToBgra32(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
+                    SimdHelper.ConvertRgb24ToBgra32(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
+                }
             case ImagePixelFormat.Bgr24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
-                SimdHelper.ConvertBgr24ToBgra32(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
+                    SimdHelper.ConvertBgr24ToBgra32(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
+                }
             case ImagePixelFormat.Rgba32:
-            {
-                // 同是 32bpp，仅交换 R/B；复用等长缓冲
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
-                SimdHelper.SwapRgbaBgra32(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
-            }
+                {
+                    // 同是 32bpp，仅交换 R/B；复用等长缓冲
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
+                    SimdHelper.SwapRgbaBgra32(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Bgra32, Metadata);
+                }
             default:
                 throw new NotSupportedException($"不支持的像素格式：{PixelFormat}");
         }
@@ -778,24 +910,24 @@ public sealed class ImageFrame
             case ImagePixelFormat.Rgba32:
                 return this;
             case ImagePixelFormat.Rgb24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
-                SimdHelper.ExpandRgbToRgba(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
+                    SimdHelper.ExpandRgbToRgba(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
+                }
             case ImagePixelFormat.Bgr24:
-            {
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
-                SimdHelper.ConvertBgr24ToRgba32(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
-            }
+                {
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length / 3 * 4);
+                    SimdHelper.ConvertBgr24ToRgba32(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
+                }
             case ImagePixelFormat.Bgra32:
-            {
-                // 同是 32bpp，仅交换 R/B；复用等长缓冲
-                var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
-                SimdHelper.SwapRgbaBgra32(Pixels, dst);
-                return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
-            }
+                {
+                    // 同是 32bpp，仅交换 R/B；复用等长缓冲
+                    var dst = GC.AllocateUninitializedArray<byte>(Pixels.Length);
+                    SimdHelper.SwapRgbaBgra32(Pixels, dst);
+                    return new ImageFrame(Width, Height, dst, ImagePixelFormat.Rgba32, Metadata);
+                }
             default:
                 throw new NotSupportedException($"不支持的像素格式：{PixelFormat}");
         }
@@ -996,11 +1128,33 @@ public sealed class ImageFrame
             case 1:
                 return (src, width, height);
             case 2:
-            {
-                for (int y = 0; y < height; y++)
                 {
-                    int left = (y * width) * 3;
-                    int right = (y * width + (width - 1)) * 3;
+                    for (int y = 0; y < height; y++)
+                    {
+                        int left = (y * width) * 3;
+                        int right = (y * width + (width - 1)) * 3;
+                        while (left < right)
+                        {
+                            byte r = src[left];
+                            byte g = src[left + 1];
+                            byte b = src[left + 2];
+                            src[left] = src[right];
+                            src[left + 1] = src[right + 1];
+                            src[left + 2] = src[right + 2];
+                            src[right] = r;
+                            src[right + 1] = g;
+                            src[right + 2] = b;
+                            left += 3;
+                            right -= 3;
+                        }
+                    }
+                    return (src, width, height);
+                }
+            case 3:
+                {
+                    int total = width * height;
+                    int left = 0;
+                    int right = (total - 1) * 3;
                     while (left < right)
                     {
                         byte r = src[left];
@@ -1015,48 +1169,26 @@ public sealed class ImageFrame
                         left += 3;
                         right -= 3;
                     }
+                    return (src, width, height);
                 }
-                return (src, width, height);
-            }
-            case 3:
-            {
-                int total = width * height;
-                int left = 0;
-                int right = (total - 1) * 3;
-                while (left < right)
-                {
-                    byte r = src[left];
-                    byte g = src[left + 1];
-                    byte b = src[left + 2];
-                    src[left] = src[right];
-                    src[left + 1] = src[right + 1];
-                    src[left + 2] = src[right + 2];
-                    src[right] = r;
-                    src[right + 1] = g;
-                    src[right + 2] = b;
-                    left += 3;
-                    right -= 3;
-                }
-                return (src, width, height);
-            }
             case 4:
-            {
-                int rowBytes = width * 3;
-                int top = 0;
-                int bottom = (height - 1) * rowBytes;
-                while (top < bottom)
                 {
-                    for (int i = 0; i < rowBytes; i++)
+                    int rowBytes = width * 3;
+                    int top = 0;
+                    int bottom = (height - 1) * rowBytes;
+                    while (top < bottom)
                     {
-                        byte tmp = src[top + i];
-                        src[top + i] = src[bottom + i];
-                        src[bottom + i] = tmp;
+                        for (int i = 0; i < rowBytes; i++)
+                        {
+                            byte tmp = src[top + i];
+                            src[top + i] = src[bottom + i];
+                            src[bottom + i] = tmp;
+                        }
+                        top += rowBytes;
+                        bottom -= rowBytes;
                     }
-                    top += rowBytes;
-                    bottom -= rowBytes;
+                    return (src, width, height);
                 }
-                return (src, width, height);
-            }
             default:
                 return ApplyExifOrientation(src, width, height, orientation);
         }

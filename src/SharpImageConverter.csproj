@@ -28,11 +28,13 @@
     <PackageProjectUrl>https://github.com/lastonesky/SharpImageConverter</PackageProjectUrl>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!--
-      只保留「公开成员 XML 注释覆盖不足」这一类：补齐注释是独立任务（178 条 CS1591），
-      不适合和功能改动混在一起。其余可空性/unsafe 转换警告（8600/8602/8604/8605/8618/8625）
-      一律打开，由 .editorconfig 逐条决策，不再用 NoWarn 全局关闭。
+      CS1591（公开成员缺 XML 注释）不再用 NoWarn 静默吞掉：现在会作为可见警告出现在
+      编译输出里，由维护者逐步补齐。它不是分析器警告，因此用 WarningsNotAsErrors
+      显式声明为不阻断构建；其余可空性/unsafe 转换警告（8600/8602/8604/8605/8618/8625）
+      一律打开，由 .editorconfig 逐条决策。
     -->
-    <NoWarn>$(NoWarn);1573;1591</NoWarn>
+    <NoWarn>$(NoWarn);1573</NoWarn>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);1591</WarningsNotAsErrors>
     <!-- 分析器警告在 Release 下视为错误：新增问题不会悄悄进仓库 -->
     <CodeAnalysisTreatWarningsAsErrors Condition="'$(Configuration)' == 'Release'">true</CodeAnalysisTreatWarningsAsErrors>
     <PublishRepositoryUrl Condition="'$(Configuration)' == 'Release'">true</PublishRepositoryUrl>

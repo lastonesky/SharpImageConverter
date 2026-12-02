@@ -2,7 +2,9 @@
 
 简体中文 | [English Version](README.en.md)
 
-一个用 C# 编写的图像处理与格式转换库，尽量减少第三方托管依赖（不使用 `System.Drawing`）。支持 JPEG/PNG/BMP/WebP/GIF 格式的相互转换（包含 JPEG 解码与 JPEG 编码输出）。目前主要面向 API 调用；命令行（CLI）已独立为单独项目。
+一个用 C# 编写的图像处理与格式转换库，尽量减少第三方托管依赖（不使用 `System.Drawing`）。支持 JPEG/PNG/BMP/WebP/GIF/TIFF/ICO 格式的相互转换（AVIF 可识别但暂不读写）。目前主要面向 API 调用；命令行（CLI）已独立为单独项目。
+
+**v1.5 新增**：原生渐进式 JPEG 编码（系数旁路，无第二遍编码）、PNG 灰度/索引色写出与 APNG 动画写入、TIFF/ICO 基础读写、完整 async/CancellationToken API、按调用传入的 `SaveOptions` 与 `ResizeOptions`（消除并发踩踏）、`ImageFrame.FromMemory` 带 stride 的缓冲借入、可查询 EXIF/XMP 元数据层与色彩空间转换、BD-rate 测量台。详见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开发初衷
 
@@ -19,9 +21,10 @@
 - 基线（Baseline）与渐进式（Progressive）解码
 - Huffman 解码、反量化、整数 IDCT、YCbCr 转 RGB
 - 支持 EXIF Orientation 自动旋转/翻转
-- 支持将中间 RGB 图像编码输出为基线 JPEG（Baseline，quality 可调）
-- 可选按图优化的 Huffman 表（`OptimizeHuffman`）：两遍编码，平坦内容多的图可再省 20%~40%
+- 支持将中间 RGB 图像编码输出为基线或原生渐进式 JPEG（Baseline / Progressive，quality 可调）；渐进式走系数旁路，FDCT/量化只做一遍
+- 可选按图优化的 Huffman 表（`OptimizeHuffman`）：两遍编码，平坦内容多的图可再省 20%~40%；可选 trellis 量化
 - 支持常见采样因子（如 4:4:4/4:2:2/4:2:0），色度上采样使用最近邻回采样
+- 支持 CMYK / YCCK JPEG 解码（Fast / Accurate 两种转换口径）
 
 ### PNG 支持
 - 读取：
@@ -31,16 +34,23 @@
   - 支持 Adam7 隔行扫描
   - 支持灰度、真彩色、索引色；位深覆盖 1/2/4/8/16（转换时缩放到 8-bit）
 - 写入：
-  - 保存为 Truecolor PNG（RGB24）与 Truecolor+Alpha PNG（RGBA32）
+  - 保存为 Truecolor PNG（RGB24）与 Truecolor+Alpha PNG（RGBA32）；通过 `SaveOptions.Png.ColorType`
+    还可写灰度（颜色类型 0）与索引色（颜色类型 3，含调色板量化）
   - RGBA 写出前先判定 alpha：**全不透明时自动降级为 Truecolor（颜色类型 2）**，像素完全等价，
     但省掉每像素一个恒为 255 的 alpha 字节（143 MP 照片实测体积 −7.7%、编码还快约 11%）
-  - 使用 Zlib 压缩（Deflate），行过滤使用 Up（逐行差分），并在 Up 过滤过程里使用 SIMD 加速
+  - `ApngWriter.Write` 写 APNG 动画（acTL / fcTL / fdAT，支持帧时长、处置与混合方式、循环次数）
+  - 使用 Zlib 压缩（Deflate），行过滤使用 Up / Adaptive / None 可选，并在 Up 过滤过程里使用 SIMD 加速
   - 可写入 EXIF/iCCP/sRGB 元数据
 
 ### BMP 支持
 - 读取：支持无压缩的 8/24/32 位 BMP（统一输出为 RGB24）
-- 写入：24-bit RGB BMP
+- 写入：24-bit RGB BMP；通过 `SaveOptions.Bmp.BitsPerPixel = 8` 可写 8-bit 灰度 BMP
 - 支持自动填充对齐
+
+### TIFF / ICO 支持
+- TIFF 读取：8-bit 灰度/RGB、Strip 组织、无压缩 / PackBits / LZW（含 Predictor=2）；写入无压缩 8-bit RGB，单页
+- ICO / CUR 读取：PNG 嵌入与传统 DIB；写入为 PNG 嵌入（`IcoCodec.Write` 可一次写多尺寸）
+- AVIF：`Image.Identify` 可识别并明确报出格式名，但不提供读写
 
 ### GIF 支持
 - 读取：
@@ -49,8 +59,10 @@
   - 透明度：解析透明索引（Graphic Control Extension），支持处置方法 Restore to Background/Restore to Previous 的帧合成
   - 支持隔行扫描；可导出所有帧到 RGB
 - 写入：
-  - 单帧 GIF89a；Octree 颜色量化（24-bit RGB -> 8-bit Index）
-  - LZW 压缩；不写入透明度与动画元数据（延时、循环）
+  - 单帧 GIF89a 与动画 GIF（`GifEncoder.EncodeAnimation` / `EncodeAnimationRgba`）：
+    支持帧时长、循环次数、透明索引与处置方法，并写入 Netscape 循环扩展
+  - Octree 颜色量化（24-bit RGB -> 8-bit Index）或 Wu + Floyd–Steinberg（可切换）
+  - LZW 压缩；通过 `SaveOptions.Gif` 可按调用指定量化器/抖动参数，避免并发踩踏单例编码器
 
 ### WebP 支持
 - 读取/写入 WebP 完全由托管 C# 实现：VP8L 无损编解码、有损 VP8 编码、VP8/VP8L 解码、

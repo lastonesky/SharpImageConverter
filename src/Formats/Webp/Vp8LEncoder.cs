@@ -1175,11 +1175,11 @@ internal static class Vp8LEncoder
     }
 
     /// <summary>
-     /// 遍历 token 一遍收集频次：默认单组；启用 meta-Huffman 时按 2^precision 的 tile
-     /// 收集直方图，再聚类成若干组（组数按估计码长 + 码表开销选最优）。
-     /// 组 id 一定连续覆盖 0..numGroups-1，且 numGroups ≤ <see cref="MaxHuffmanGroups"/>，
-     /// 因此解码端不会触发紧凑映射，位流中的表顺序与 entropy image 的组 id 一一对应。
-     /// </summary>
+    /// 遍历 token 一遍收集频次：默认单组；启用 meta-Huffman 时按 2^precision 的 tile
+    /// 收集直方图，再聚类成若干组（组数按估计码长 + 码表开销选最优）。
+    /// 组 id 一定连续覆盖 0..numGroups-1，且 numGroups ≤ <see cref="MaxHuffmanGroups"/>，
+    /// 因此解码端不会触发紧凑映射，位流中的表顺序与 entropy image 的组 id 一一对应。
+    /// </summary>
     private static TokenStatistics CollectStatisticsPass(uint[] pixels, int width, int height, int cacheBits,
         int greenAlphabet, Vp8LEncoderOptions options, bool allowMetaHuffman,
         Vp8LEncodeDiagnostics? diagnostics, int maxChainOverride, bool cacheTokens,
@@ -2700,10 +2700,10 @@ internal static class Vp8LEncoder
                 if (CountRowRepeats(scratch, width) * 8 >= scratch.Length) repetitionStrong = true;
             }
 
-        // ---- LZ77 感知的复评（对所有图生效）----
-        // 熵最优不等于字节最优：mode 0（不预测）在左右/中心对称的渐变上能让 LZ77
-        // 直接复制成段像素，mode 1（left）在自然照片上通常最利于整行重复；这两者
-        // 都可能因残差熵偏高而落选。复评按真实 token 走查取最小，不依赖行重复代理。
+            // ---- LZ77 感知的复评（对所有图生效）----
+            // 熵最优不等于字节最优：mode 0（不预测）在左右/中心对称的渐变上能让 LZ77
+            // 直接复制成段像素，mode 1（left）在自然照片上通常最利于整行重复；这两者
+            // 都可能因残差熵偏高而落选。复评按真实 token 走查取最小，不依赖行重复代理。
             int topK = pixels.Length >= 1 << 18 ? 2 : 3;
             var candidates = new List<int>(8) { uniformMode };
             for (int i = 0; i < ranked.Count && i < topK; i++)

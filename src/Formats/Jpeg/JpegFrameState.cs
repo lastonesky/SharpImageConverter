@@ -1,4 +1,4 @@
-﻿using SharpImageConverter.Metadata;
+using SharpImageConverter.Metadata;
 using SharpImageConverter.Core;
 using System.Buffers;
 using System.Diagnostics;
@@ -31,6 +31,9 @@ internal sealed partial class JpegFrameState
     private IccProfileCollector? iccCollector;
     private byte[]? exifRaw;
     private int exifOrientation = 1;
+    private ExifMetadata? exifParsed;
+    private byte[]? xmpRaw;
+    private XmpMetadata? xmpParsed;
     private ScanHeader lastScan;
     private readonly bool useFloatingPointIdct;
 
@@ -39,6 +42,12 @@ internal sealed partial class JpegFrameState
 
     /// <summary>EXIF Orientation 标签（1-8，缺省 1）。</summary>
     public int ExifOrientation => exifOrientation;
+
+    /// <summary>从 APP1 解析出的可查询 EXIF 字段。</summary>
+    public ExifMetadata? ExifParsed => exifParsed;
+
+    /// <summary>从 APP1 XMP 解析出的可查询字段。</summary>
+    public XmpMetadata? XmpParsed => xmpParsed;
 
     internal bool IsProgressive => isProgressive;
     internal FrameHeader Frame => frame;
@@ -79,6 +88,12 @@ internal sealed partial class JpegFrameState
     public void ParseApp1(ReadOnlySpan<byte> segment)
     {
         JpegDecoder.TryStoreExifApp1(segment, ref exifRaw, ref exifOrientation);
+        exifParsed ??= ExifReader.Parse(segment);
+        if (segment.Length >= 29 && segment[..29].SequenceEqual("http://ns.adobe.com/xap/1.0/\0"u8))
+        {
+            xmpRaw ??= segment[29..].ToArray();
+            xmpParsed ??= XmpReader.Parse(segment[29..]);
+        }
     }
 
     public void ParseApp14(ReadOnlySpan<byte> segment)
@@ -860,6 +875,9 @@ internal sealed partial class JpegFrameState
                     // SIMD path produces RGB24
                     var jpegImg = new JpegImage(width, height, JpegPixelFormat.Rgb24, bitsPerSample, colorInfoSimd, output);
                     jpegImg.Metadata.ExifRaw = exifRaw;
+                    jpegImg.Metadata.Exif = exifParsed?.Clone();
+                    jpegImg.Metadata.XmpRaw = xmpRaw;
+                    jpegImg.Metadata.Xmp = xmpParsed?.Clone();
                     jpegImg.Metadata.Orientation = exifOrientation;
                     jpegImg.Metadata.IccProfile = iccProfileSimd;
                     return jpegImg;
@@ -917,6 +935,9 @@ internal sealed partial class JpegFrameState
         var colorInfo = new JpegColorInfo(colorSpace, hasAdobe, adobeTransform, iccProfile);
         var result = new JpegImage(width, height, pixelFormat, bitsPerSample, colorInfo, output!);
         result.Metadata.ExifRaw = exifRaw;
+        result.Metadata.Exif = exifParsed?.Clone();
+        result.Metadata.XmpRaw = xmpRaw;
+        result.Metadata.Xmp = xmpParsed?.Clone();
         result.Metadata.Orientation = exifOrientation;
         result.Metadata.IccProfile = iccProfile;
         return result;

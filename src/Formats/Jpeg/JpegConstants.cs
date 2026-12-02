@@ -1,4 +1,4 @@
-﻿namespace SharpImageConverter.Formats.Jpeg;
+namespace SharpImageConverter.Formats.Jpeg;
 
 internal static class JpegConstants
 {
