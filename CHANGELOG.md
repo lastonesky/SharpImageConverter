@@ -1,5 +1,18 @@
 ## 未发布
 
+### CI：收敛日常门禁耗时，清理仅本机调试用的探针测试
+
+- 格式门禁（30~44s/平台）改为只在 ubuntu 运行：`.gitattributes` 已强制 `*.cs eol=lf`，
+  格式与 OS 无关，三平台重复跑只是把 step 耗时乘以 3。
+- `Test (fast)` 加 `--no-build` 复用上一步的 Release 产物，省掉一次隐式编译检查。
+  曾尝试给 `Setup .NET` 开启 NuGet 缓存，但 setup-dotnet 要求仓库自带 `packages.lock.json`
+  且默认只查根目录，与本仓库布局不符，已回退（收益也仅约 5s/平台）。
+- `ProgressiveNativeEncodeTests` 加入 `JpegSimdStateCollection`：该测试同时编码基线与渐进两路，
+  此前是唯一未隔离的 JPEG 测试，与翻转全局 SIMD 开关的测试并行时会偶发像素不一致。
+- 移除 `IdctGoldenTests` 的两个临时探针（`TempProbeExtreme` / `TempProbeFidelityBlocks`）：
+  依赖本机 `%TEMP%\bench\fidelity` 语料、只打印不断言，不该留在 CI 测试集中
+  （CI 日志因此不再有 `COEF/REF/SCA/SIMD` 噪声，也不再有 Skip）。
+
 ## 1.4.1（相对 v1.4.0）
 
 ### ARM：macOS arm64 进入日常门禁，并修复 NEON 查表参数顺序错误

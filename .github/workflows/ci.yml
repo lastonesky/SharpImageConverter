@@ -54,10 +54,12 @@ jobs:
         run: dotnet build SharpImageConvert.slnx -c Release
 
       - name: Verify formatting
-        # 门禁：格式漂移不再靠人工 review 发现。放到 Build 之后让 restore 先完成，
-        # --no-restore 避免重复拉包；--verify-no-changes 有差异时直接非零退出。
+        # 格式门禁只在 ubuntu 跑：.gitattributes 强制 *.cs eol=lf，格式与 OS 无关，
+        # 三平台重复跑只是把 step 耗时乘以 3（各 30~44s）。放 Build 之后复用 restore。
+        if: matrix.os == 'ubuntu-latest'
         run: dotnet format SharpImageConvert.slnx --verify-no-changes --no-restore
 
       # 只跑快速集：143MP 用例标了 Category=Slow，单机要几十秒且吃内存，不适合每次 PR 都跑。
+      # --no-build 复用上面的 Release 产物，省掉一次隐式编译检查（约 3~4s）。
       - name: Test (fast)
-        run: dotnet test --solution SharpImageConvert.slnx -c Release --filter "Category!=Slow"
+        run: dotnet test --solution SharpImageConvert.slnx -c Release --no-build --filter "Category!=Slow"
