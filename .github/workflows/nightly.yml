@@ -3,6 +3,10 @@ name: nightly
 # 夜间门禁：跑 CI 里刻意跳过的重活——Category=Slow 的大图用例、
 # PublishAot / PublishTrimmed 兼容性校验。失败不阻断日常 PR，但每天早上
 # 给仓库维护者一个明确信号：昂贵的路径是否仍然健康。
+#
+# 只在「距上次 nightly 有提交变化」时才跑重活：detect-changes job 查询本 workflow
+# 最近一次完成的 run 的 head_sha，与当前 github.sha 比较，相同则后续 job 全部跳过。
+# 手动触发（workflow_dispatch）始终运行，不受此限制。
 
 on:
   schedule:
@@ -11,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # detect-changes 需要读取本 workflow 的历史 run
 
 concurrency:
   group: nightly
@@ -22,8 +27,50 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # 调度器按 cron 每天都触发，但代码没变化时跑全量测试 + AOT/Trim 纯属浪费。
+  # 对比「本 workflow 上次成功 run 的 head_sha」与当前 SHA，一致则跳过重活。
+  # 无历史 run（如首次运行 / 记录被清空）时视为有变化，正常执行。
+  detect-changes:
+    name: detect changes since last nightly
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+      last_sha: ${{ steps.check.outputs.last_sha }}
+    steps:
+      - name: Compare HEAD with last successful nightly run
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 手动触发始终运行，绕过变更检测
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "手动触发，跳过变更检测"
+            exit 0
+          fi
+          last=$(gh api "repos/$REPO/actions/workflows/nightly.yml/runs?status=success&per_page=10" \
+                   --jq '.workflow_runs[0].head_sha // empty')
+          echo "last_sha=$last" >> "$GITHUB_OUTPUT"
+          if [ -z "$last" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "无历史成功 run（首次运行或记录已清空），执行"
+          elif [ "$last" = "$HEAD_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "代码与上次 nightly 相同（$HEAD_SHA），跳过重活"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "有新提交（$last -> $HEAD_SHA），执行"
+          fi
+
   slow-tests:
     name: slow tests (${{ matrix.os }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -41,6 +88,8 @@ jobs:
 
   aot-trim-check:
     name: AOT / trim compatibility
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

@@ -12,6 +12,8 @@
 - 移除 `IdctGoldenTests` 的两个临时探针（`TempProbeExtreme` / `TempProbeFidelityBlocks`）：
   依赖本机 `%TEMP%\bench\fidelity` 语料、只打印不断言，不该留在 CI 测试集中
   （CI 日志因此不再有 `COEF/REF/SCA/SIMD` 噪声，也不再有 Skip）。
+- `nightly.yml` 加 `detect-changes` 前置 job：对比当前 HEAD 与上次成功 nightly 的 `head_sha`，
+  代码无变化则跳过三平台全量测试与 AOT/Trim 校验，避免每天空跑；手动触发始终执行。
 
 ## 1.4.1（相对 v1.4.0）
 
