@@ -50,9 +50,13 @@ jobs:
       - name: Install AOT prerequisites
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
       - name: Publish trimmed
-        # 库本身 IsTrimmable=true：trim 分析器会在构建期报 IL2xxx，
-        # 这一步再验证实际 publish 不产生运行时缺失。
-        run: dotnet publish src/SharpImageConverter.csproj -c Release -p:PublishTrimmed=true -p:SelfContained=false -o ./artifacts/trimmed
+        # 不能直接 publish 类库：NETSDK1102（裁剪要求 self-contained）与
+        # IL1034（类库无入口点）都会挡住。改以 CLI 为载体——它引用本库，
+        # ILLink 会穿透裁剪整个库，再用 --help 冒烟确认没有运行时缺失。
+        # 库自身的 IsTrimmable=true 已在常规构建期跑 IL2xxx 分析器。
+        run: dotnet publish Cli/SharpImageConverter.Cli.csproj -c Release -p:PublishTrimmed=true -p:SelfContained=true -o ./artifacts/trimmed
+      - name: Smoke test trimmed binary
+        run: ./artifacts/trimmed/SharpImageConverter.Cli --help
       - name: Publish AOT (CLI)
         # CLI 是本库 AOT 兼容性的最真实消费者：把整个处理管线
         # （含 SIMD 分派与编解码注册）编成 native 二进制。
