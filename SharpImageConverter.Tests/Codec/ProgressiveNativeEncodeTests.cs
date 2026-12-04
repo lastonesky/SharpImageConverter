@@ -7,6 +7,7 @@ using Xunit;
 namespace SharpImageConverter.Tests.Codec;
 
 /// <summary>原生渐进式 JPEG 编码（系数旁路）的正确性回归。</summary>
+[Collection(JpegSimdStateCollection.Name)]
 public class ProgressiveNativeEncodeTests
 {
     [Fact]
