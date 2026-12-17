@@ -43,8 +43,17 @@ public sealed record WebpAnimationInfo(int CanvasWidth, int CanvasHeight, int Fr
 /// </summary>
 public static class WebpDecoder
 {
-    // Bound RGBA allocations before multiplication/allocation. 64 MP caps one image at 256 MiB.
-    private const long MaxDecodedPixels = 64_000_000;
+    /// <summary>
+    /// 单幅图像允许解码的最大像素数（默认 6400 万，约 256 MiB RGBA）。
+    /// VP8L 规范允许最大 16384×16384（约 2.68 亿像素），需要解码超大画布时可调高此值；
+    /// 但 RGBA 缓冲区是单一 byte[]，受 .NET 数组上限约束，setter 会将其钳制到安全范围。
+    /// </summary>
+    public static long MaxDecodedPixels
+    {
+        get => _maxDecodedPixels;
+        set => _maxDecodedPixels = Math.Clamp(value, 1, 536_870_911L); // (int.MaxValue / 4) 像素，RGBA 不溢出 byte[]
+    }
+    private static long _maxDecodedPixels = 64_000_000;
     /// <summary>
     /// 解码 WebP 文件到 RGBA 像素缓冲区（动图返回最后一帧的整幅画布）。
     /// </summary>

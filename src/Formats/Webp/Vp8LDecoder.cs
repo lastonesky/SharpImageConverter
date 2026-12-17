@@ -307,6 +307,12 @@ public static class Vp8LDecoder
             numHuffmanGroups = 1;
         }
 
+        // 对照 libwebp ReadHuffmanCodesHelper：每组 Huffman 表至少消耗 20 bit，
+        // 读取前先做容量预检，避免小文件声称海量 group 时仍分配巨大表数组。
+        if (reader.RemainingBits < (long)groupsToRead * 20)
+            throw new WebpBitstreamException(
+                $"Huffman 表数据不足：{groupsToRead} 组需要至少 {groupsToRead * 20} bit，剩余 {reader.RemainingBits} bit");
+
         int greenAlphabet = GreenAlphabetBase + (colorCacheBits > 0 ? (1 << colorCacheBits) : 0);
         int[] alphabets = { greenAlphabet, RedAlphabetSize, BlueAlphabetSize, AlphaAlphabetSize, DistanceAlphabetSize };
         tables = new HuffmanTable[numHuffmanGroups * 5];

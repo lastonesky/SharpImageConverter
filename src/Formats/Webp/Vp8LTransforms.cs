@@ -267,12 +267,9 @@ internal static class Vp8LTransforms
                     data[rowOffset + px] = left;
                 }
                 break;
-            default: // 未列出的值按 libwebp 兜底：mode 14/15 走 left
+            default: // mode 14/15 是保留值；libwebp 用 Predictor0（黑）作安全哨兵，与标量路径一致
                 for (; px < xEnd; px++)
-                {
-                    left = ModAddPixels(data[rowOffset + px], left);
-                    data[rowOffset + px] = left;
-                }
+                    data[rowOffset + px] = ModAddPixels(data[rowOffset + px], 0xFF000000u);
                 break;
         }
 

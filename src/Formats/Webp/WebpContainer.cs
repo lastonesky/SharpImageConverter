@@ -180,8 +180,19 @@ public sealed class WebpContainer
         }
         else
         {
+            // 非 Seek 流无法预知长度：边读边限量，避免无界 CopyTo 耗尽内存。
+            const int maxStreamBytes = 512 * 1024 * 1024; // 512 MiB 输入上限
             using var ms = new MemoryStream();
-            stream.CopyTo(ms);
+            byte[] chunk = new byte[81920];
+            int total = 0;
+            int n;
+            while ((n = stream.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                total += n;
+                if (total > maxStreamBytes)
+                    throw new WebpContainerException($"WebP 流超过 {maxStreamBytes / (1024 * 1024)} MiB 上限");
+                ms.Write(chunk, 0, n);
+            }
             buffer = ms.ToArray();
             if (buffer.Length < WebpMagic.HeaderSize) throw new WebpContainerException("WebP 数据过短");
         }
@@ -234,29 +245,36 @@ public sealed class WebpContainer
         if (webpId != WebpMagic.Webp)
             throw new WebpContainerException($"RIFF 不是 WEBP，类型字节: 0x{webpId:X8}");
 
-        // RIFF size 字段 = 整个文件大小 - 8。部分编码器不严格遵守：允许文件尾部有多余字节，
-        // 但声明长度大于实际数据意味着文件在 chunk 边界处被截断，必须提前拒绝，
-        // 否则后续 chunk 遍历会把「合法但缺失尾部」的文件误当完整文件。
-        // 0xFFFFFFFF 是常见的「长度未知」哨兵，不做该检查。
-        int expectedSize;
-        try { expectedSize = checked((int)riffSize) + 8; }
-        catch (OverflowException) { expectedSize = int.MaxValue; }
-        if (riffSize != uint.MaxValue && expectedSize > _data.Length)
-            throw new WebpContainerException(
-                $"RIFF 声明长度 {expectedSize} 字节大于实际数据 {_data.Length} 字节（文件被截断）");
-
-        // 遍历所有 chunk
-        int pos = WebpMagic.HeaderSize;
-        while (pos < _data.Length)
+        // RIFF size 字段 = 整个文件大小 - 8。对照 libwebp demux.c:ReadHeader：
+        //   - riffSize < 8 直接拒绝；
+        //   - 声明长度大于实际数据意味着文件在 chunk 边界处被截断，必须拒绝；
+        //   - 解析范围以 riffSize 为准：尾部多余字节不得当作 chunk（截断到 riff_end）；
+        //   - 0xFFFFFFFF 是常见的「长度未知」哨兵，此时以实际数据为界。
+        if (riffSize != uint.MaxValue)
         {
-            if (pos + 8 > _data.Length)
+            if (riffSize < 8)
+                throw new WebpContainerException($"RIFF 声明长度 {riffSize} 小于最小值 8");
+            long expectedSize = (long)riffSize + 8;
+            if (expectedSize > _data.Length)
+                throw new WebpContainerException(
+                    $"RIFF 声明长度 {expectedSize} 字节大于实际数据 {_data.Length} 字节（文件被截断）");
+        }
+        int parseEnd = riffSize == uint.MaxValue
+            ? _data.Length
+            : (int)Math.Min((long)riffSize + 8, _data.Length);
+
+        // 遍历所有 chunk（严格限定在 RIFF 声明范围内）
+        int pos = WebpMagic.HeaderSize;
+        while (pos < parseEnd)
+        {
+            if (pos + 8 > parseEnd)
                 throw new WebpContainerException("chunk 头被截断（type+size 不完整）");
 
             uint chunkIdRaw = BitConverter.ToUInt32(_data, pos);
             uint chunkSizeRaw = BitConverter.ToUInt32(_data, pos + 4);
 
-            if (chunkSizeRaw > (uint)(_data.Length - pos - 8))
-                throw new WebpContainerException($"chunk '{FourCCString(chunkIdRaw)}' 大小 {chunkSizeRaw} 超出文件范围");
+            if (chunkSizeRaw > (uint)(parseEnd - pos - 8))
+                throw new WebpContainerException($"chunk '{FourCCString(chunkIdRaw)}' 大小 {chunkSizeRaw} 超出 RIFF 范围");
 
             int chunkSize = (int)chunkSizeRaw;
             int dataStart = pos + 8;
@@ -266,8 +284,14 @@ public sealed class WebpContainer
             _chunks.Add(new WebpChunk(chunkId, dataStart, chunkSize));
 
             pos = dataEnd;
-            // RIFF 对齐：chunk 数据后若为奇数，追加一个填充字节（填充不计入 size，内容不校验）
-            if ((chunkSize & 1) != 0 && pos < _data.Length) pos++;
+            // RIFF 对齐：chunk 数据后若为奇数需补一个填充字节。libwebp 要求填充字节
+            // 落在 RIFF 边界内，缺失则视为畸形文件。
+            if ((chunkSize & 1) != 0)
+            {
+                if (pos >= parseEnd)
+                    throw new WebpContainerException($"chunk '{FourCCString(chunkIdRaw)}' 缺少奇数长度填充字节");
+                pos++;
+            }
         }
 
         // 识别容器类型
@@ -296,32 +320,52 @@ public sealed class WebpContainer
 
     private void ParseMetadata()
     {
+        // 先解析 VP8X（含 flags 校验），元数据 chunk 的收集以其 flags 为准。
+        var vp8x = FindChunk(WebpChunkId.Vp8X);
+        if (vp8x.HasValue) ParseVp8X(vp8x.Value);
+
+        bool animSeen = false, anmfSeen = false;
         foreach (var c in _chunks)
         {
             switch (c.Id)
             {
                 case WebpChunkId.Vp8X:
-                    ParseVp8X(c);
-                    break;
+                    break; // 已在上方解析；重复 VP8X 按首个生效。
                 case WebpChunkId.Anim:
+                    if (animSeen)
+                        throw new WebpContainerException("存在多个 ANIM chunk");
+                    if (anmfSeen)
+                        throw new WebpContainerException("ANIM chunk 必须位于所有 ANMF 之前");
+                    animSeen = true;
                     ParseAnim(c);
                     break;
                 case WebpChunkId.Anmf:
+                    if (!animSeen)
+                        throw new WebpContainerException("ANMF chunk 之前缺少 ANIM chunk");
+                    anmfSeen = true;
                     break;
                 case WebpChunkId.Alph:
                     HasAlphaChunk = true;
+                    // 简单格式 VP8 + ALPH 没有 VP8X 承载 alpha 标志；重写容器时
+                    // 必须保留透明信息，否则元数据注入会丢失 alpha。
+                    HasAlpha = true;
                     break;
+                // 对照 libwebp demux.c:508-519：只有 VP8X 对应标志置位才收集元数据。
                 case WebpChunkId.Iccp:
-                    _iccp ??= c;
+                    if (HasIccProfileFlag) _iccp ??= c;
                     break;
                 case WebpChunkId.Exif:
-                    _exif ??= c;
+                    if (HasExifFlag) _exif ??= c;
                     break;
                 case WebpChunkId.Xmp:
-                    _xmp ??= c;
+                    if (HasXmpFlag) _xmp ??= c;
                     break;
             }
         }
+
+        // VP8L 自带 alpha 通道，不允许再叠加独立 ALPH（对照 libwebp demux.c:258）。
+        if (HasAlphaChunk && FindChunk(WebpChunkId.Vp8L).HasValue)
+            throw new WebpContainerException("VP8L 图像自带 alpha，不能同时包含 ALPH chunk");
 
         // 简单格式没有 VP8X 画布字段，尺寸需要从图像帧头读取
         if (CanvasWidth == 0)
@@ -347,6 +391,9 @@ public sealed class WebpContainer
         // VP8X 布局：flags(1) + reserved(3) + canvas_width-1(3, LE) + canvas_height-1(3, LE)
         // flags 位定义：Rsv(2) | ICC(1) | Alpha(1) | EXIF(1) | XMP(1) | Animation(1) | R(1)
         byte flags = span[0];
+        // libwebp mux_types.h: ALL_VALID_FLAGS = 0x3e；bit0 与 bit6/7 必须为零。
+        if ((flags & 0xC1) != 0)
+            throw new WebpContainerException($"VP8X 含非法保留标志位: 0x{flags:X2}");
         IsAnimation = (flags & (byte)Vp8XFlags.Animation) != 0;
         HasAlpha = (flags & (byte)Vp8XFlags.Alpha) != 0;
         HasIccProfileFlag = (flags & (byte)Vp8XFlags.Iccp) != 0;

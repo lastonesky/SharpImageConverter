@@ -37,7 +37,7 @@ internal static class WebpMetadataWriter
 
         byte flags = 0;
         if (container.IsAnimation) flags |= (byte)Vp8XFlags.Animation;
-        if (container.HasAlpha) flags |= (byte)Vp8XFlags.Alpha;
+        if (container.HasAlpha || container.HasAlphaChunk) flags |= (byte)Vp8XFlags.Alpha;
         if (IsPresent(metadata!.IccProfile)) flags |= (byte)Vp8XFlags.Iccp;
         if (IsPresent(metadata.ExifRaw)) flags |= (byte)Vp8XFlags.Exif;
         if (IsPresent(metadata.XmpRaw)) flags |= (byte)Vp8XFlags.Xmp;

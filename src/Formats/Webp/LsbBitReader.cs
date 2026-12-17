@@ -104,15 +104,20 @@ internal ref struct LsbBitReader
         return (uint)(_buffer & mask);
     }
 
-    /// <summary>丢弃前 n 个 bit（1~32），不检查边界。</summary>
+    /// <summary>
+    /// 丢弃前 n 个 bit（1~32）。数据不足时抛 <see cref="WebpBitstreamException"/>，
+    /// 与 <see cref="Advance"/> / <see cref="ReadBits"/> 语义一致，避免位流静默错位。
+    /// </summary>
     public void SkipBits(int n)
     {
         if (n <= 0) return;
+        if (n > 32) throw new ArgumentOutOfRangeException(nameof(n), "最多跳过 32 位");
+        if (n > RemainingBits)
+            throw new WebpBitstreamException("LSB 位流意外结束");
         if (_bitsInBuffer < n) Refill();
-        int take = Math.Min(n, _bitsInBuffer);
-        _buffer >>= take;
-        _bitsInBuffer -= take;
-        _totalBitsRead += take;
+        _buffer >>= n;
+        _bitsInBuffer -= n;
+        _totalBitsRead += n;
     }
 
     /// <summary>消费前 n 个 bit；越界抛 <see cref="WebpBitstreamException"/>。</summary>
