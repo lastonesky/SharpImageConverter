@@ -156,7 +156,10 @@ public static class WebpAnimationWriter
                 Rgba = frame.Rgba,
                 DurationMs = frame.DurationMs,
                 Dispose = frame.Dispose,
-                X = x, Y = y, W = w, H = h,
+                X = x,
+                Y = y,
+                W = w,
+                H = h,
                 NoBlend = noBlend,
                 Chunks = rectChunks,
             });
@@ -402,7 +405,10 @@ public static class WebpAnimationWriter
             Rgba = one,
             DurationMs = rest,
             Dispose = WebpAnimationDispose.None,
-            X = 0, Y = 0, W = 1, H = 1,
+            X = 0,
+            Y = 0,
+            W = 1,
+            H = 1,
             NoBlend = false,
             Chunks = sub.ToArray(),
         });
