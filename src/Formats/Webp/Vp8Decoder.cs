@@ -55,7 +55,7 @@ internal sealed class Vp8DecodedImage
 /// <item>输出平面无 padding，只覆盖完整的宏块网格，最终按真实宽高裁剪。</item>
 /// </list>
 ///
-/// 实例持有整帧私有状态，不可跨线程共享；<see cref="Decode"/> 每次调用创建独立实例，线程安全。
+/// 实例持有整帧私有状态，不可跨线程共享；静态 <c>Decode</c> 每次调用创建独立实例，线程安全。
 /// </summary>
 internal sealed class Vp8Decoder
 {
@@ -161,15 +161,27 @@ internal sealed class Vp8Decoder
     private int _curOutUvBase;
     private int _nextMbY;
 
+    // ---- 色度抖动（可选，默认关闭）----
+    // 对照 libwebp utils/random_utils.c 与 dsp/dec.c 的 VP8DitherCombine8x8_C。
+    // ditheringStrength 为 0 时不启用，输出与 libwebp 默认解码逐位一致。
+    private readonly int _ditheringStrength;
+    private readonly uint[] _ditherTab = new uint[55];
+    private int _ditherIndex1;
+    private int _ditherIndex2;
+    private readonly int[] _segDither = new int[4];
+    private bool _ditherEnabled;
+    private int[] _mbDither = Array.Empty<int>();
+
     private const int WindowReconRowsY = 17;
     private const int WindowReconRowsUv = 9;
     private const int WindowOutRowsY = 32;
     private const int WindowOutRowsUv = 16;
 
-    private Vp8Decoder(byte[] data, bool windowed)
+    private Vp8Decoder(byte[] data, bool windowed, int ditheringStrength = 0)
     {
         _data = data;
         _windowed = windowed;
+        _ditheringStrength = Math.Clamp(ditheringStrength, 0, 100);
     }
 
     /// <summary>帧标签的最低有效位为 0 表示关键帧（RFC 6386 §9.1）。</summary>
@@ -182,14 +194,22 @@ internal sealed class Vp8Decoder
     /// 截断或损坏的位流抛 <see cref="WebpBitstreamException"/>。
     /// </summary>
     public static Vp8DecodedImage Decode(ReadOnlySpan<byte> chunk)
+        => Decode(chunk, 0);
+
+    /// <summary>
+    /// 解码 VP8 关键帧，并对低量化色度块叠加抖动以抑制色带。
+    /// <paramref name="ditheringStrength"/> 取 0..100，对应 libwebp 的
+    /// <c>WebPDecoderOptions.dithering_strength</c>；0 表示关闭。
+    /// </summary>
+    public static Vp8DecodedImage Decode(ReadOnlySpan<byte> chunk, int ditheringStrength)
     {
-        var decoder = new Vp8Decoder(chunk.ToArray(), windowed: false);
+        var decoder = new Vp8Decoder(chunk.ToArray(), windowed: false, ditheringStrength);
         return decoder.Run();
     }
 
     /// <summary>
     /// 创建窗口化解码器：平面只保留行级流式解码所需的窗口，由调用方逐宏块行推进。
-    /// 与 <see cref="Decode"/> 共用全部头解析 / 宏块解码 / 滤波逻辑，输出逐字节一致。
+    /// 与静态 <c>Decode</c> 共用全部头解析 / 宏块解码 / 滤波逻辑，输出逐字节一致。
     /// </summary>
     internal static Vp8Decoder CreateWindowed(byte[] data) => new(data, windowed: true);
 
@@ -216,6 +236,7 @@ internal sealed class Vp8Decoder
         ParseGlobalHeader();
         AllocatePlanes();
         PrecomputeFilterStrengths();
+        InitDithering();
         _nextMbY = 0;
         _curReconYBase = _strideReconY;
         _curReconUvBase = _strideReconUv;
@@ -656,12 +677,137 @@ internal sealed class Vp8Decoder
     }
 
     // ==================================================================
+    //  色度抖动（可选，默认关闭；对照 libwebp frame_dec.c / random_utils.c）
+    // ==================================================================
+
+    // utils/random_utils.c: VP8RandomBits2 的 Knuth 差分随机表。
+    private static readonly uint[] DitherRandomTable =
+    {
+        0x0de15230, 0x03b31886, 0x775faccb, 0x1c88626a, 0x68385c55, 0x14b3b828,
+        0x4a85fef8, 0x49ddb84b, 0x64fcf397, 0x5c550289, 0x4a290000, 0x0d7ec1da,
+        0x5940b7ab, 0x5492577d, 0x4e19ca72, 0x38d38c69, 0x0c01ee65, 0x32a1755f,
+        0x5437f652, 0x5abb2c32, 0x0faa57b1, 0x73f533e7, 0x685feeda, 0x7563cce2,
+        0x6e990e83, 0x4730a7ed, 0x4fc0d9c6, 0x496b153c, 0x4f1403fa, 0x541afb0c,
+        0x73990b32, 0x26d7cb1c, 0x6fcc3706, 0x2cbb77d8, 0x75762f2a, 0x6425ccdd,
+        0x24b35461, 0x0a7d8715, 0x220414a8, 0x141ebf67, 0x56b41583, 0x73e502e3,
+        0x44cab16f, 0x28264d42, 0x73baaefb, 0x0a50ebed, 0x1d6ab6fb, 0x0d3ad40b,
+        0x35db3b68, 0x2b081e83, 0x77ce6b95, 0x5181e5f0, 0x78853bbc, 0x009f9494,
+        0x27e5ed3c,
+    };
+
+    // frame_dec.c: kQuantToDitherAmp[DITHER_AMP_TAB_SIZE=12]
+    private static readonly int[] QuantToDitherAmp = { 8, 7, 6, 4, 4, 2, 2, 2, 1, 1, 1, 1 };
+    private const int DitherAmpTabSize = 12;
+    private const int MinDitherAmp = 4;
+    private const int DitherRandomFix = 8;        // VP8_RANDOM_DITHER_FIX
+    private const int DitherAmpBits = 7;          // VP8_DITHER_AMP_BITS
+    private const int DitherAmpCenter = 1 << DitherAmpBits;
+    private const int DitherDescale = 4;          // VP8_DITHER_DESCALE
+    private const int DitherDescaleRounder = 1 << (DitherDescale - 1);
+
+    /// <summary>按抖动力度与每段色度量化步长初始化抖动状态（在滤波强度之后调用）。</summary>
+    private void InitDithering()
+    {
+        if (_ditheringStrength <= 0)
+            return;
+
+        // frame_dec.c VP8InitDithering: f = strength * max_amp / 100
+        int maxAmp = (1 << DitherRandomFix) - 1;
+        int f = _ditheringStrength * maxAmp / 100;
+        if (f <= 0)
+            return;
+
+        int allAmp = 0;
+        for (int s = 0; s < 4; s++)
+        {
+            int uvQuant = _uvAc[s]; // 近似 dqm->uv_quant（原始量化步长，未 expand）
+            if (uvQuant < DitherAmpTabSize)
+            {
+                int idx = uvQuant < 0 ? 0 : uvQuant;
+                _segDither[s] = (f * QuantToDitherAmp[idx]) >> 3;
+            }
+            allAmp |= _segDither[s];
+        }
+        if (allAmp == 0)
+            return;
+
+        Array.Copy(DitherRandomTable, _ditherTab, DitherRandomTable.Length);
+        _ditherIndex1 = 0;
+        _ditherIndex2 = 31;
+        // VP8InitRandom(..., 1.0f) 使 amp = 1<<DITHER_RANDOM_FIX；DitherRow 直接传该值。
+        _ditherEnabled = true;
+        if (_mbDither.Length != _mbW)
+            _mbDither = new int[_mbW];
+    }
+
+    /// <summary>VP8RandomBits2(rg, DITHER_AMP_BITS+1, amp)。</summary>
+    private int NextDitherRandom(int numBits, int amp)
+    {
+        unchecked
+        {
+            // 与 C 的 uint32 差分严格同构：负数补 (1u<<31) 后按位模式续算。
+            int diff = (int)(_ditherTab[_ditherIndex1] - _ditherTab[_ditherIndex2]);
+            if (diff < 0) diff += 1 << 31;
+            _ditherTab[_ditherIndex1] = (uint)diff;
+            if (++_ditherIndex1 == DitherRandomTable.Length) _ditherIndex1 = 0;
+            if (++_ditherIndex2 == DitherRandomTable.Length) _ditherIndex2 = 0;
+
+            diff = (int)((uint)diff << 1) >> (32 - numBits);
+            diff = (diff * amp) >> DitherRandomFix;
+            diff += 1 << (numBits - 1);
+            return diff;
+        }
+    }
+
+    /// <summary>对刚滤波完的宏块行的 U/V 平面应用抖动（frame_dec.c DitherRow）。</summary>
+    private void DitherRow(int mbY)
+    {
+        int uvBase = _curOutUvBase;
+        for (int mbX = 0; mbX < _mbW; mbX++)
+        {
+            int segment = _segmentOfMb[mbX];
+            int amp = _segDither[segment];
+            if (amp < MinDitherAmp)
+                continue;
+
+            // libwebp: data->dither = (non_zero_uv & 0xaaaa)?0:q->dither —— 色度有 AC 时跳过。
+            int uvNz = (_mbNz[mbX] >> 4) & 0xff;
+            if ((uvNz & 0xaa) != 0)
+                continue;
+
+            int offUv = uvBase + mbX * 8;
+            Dither8x8(_outU, offUv, _strideOutUv, amp);
+            Dither8x8(_outV, offUv, _strideOutUv, amp);
+        }
+    }
+
+    /// <summary>Dither8x8 + VP8DitherCombine8x8_C：生成 8×8 抖动噪声并叠加到色度块。</summary>
+    private void Dither8x8(byte[] dst, int offset, int stride, int amp)
+    {
+        Span<byte> dither = stackalloc byte[64];
+        for (int i = 0; i < 64; i++)
+            dither[i] = (byte)NextDitherRandom(DitherAmpBits + 1, amp);
+
+        for (int j = 0; j < 8; j++)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                int delta0 = dither[i] - DitherAmpCenter;
+                int delta1 = (delta0 + DitherDescaleRounder) >> DitherDescale;
+                int v = dst[offset + j * stride + i] + delta1;
+                dst[offset + j * stride + i] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+            }
+        }
+    }
+
+    // ==================================================================
     //  帧级解码循环
     // ==================================================================
 
     private void DecodeFrame()
     {
         PrecomputeFilterStrengths();
+        InitDithering();
         _nextMbY = 0;
 
         while (_nextMbY < _mbH)
@@ -701,6 +847,7 @@ internal sealed class Vp8Decoder
 
         CopyRowToOutput(mbY);
         FilterRow(mbY);
+        if (_ditherEnabled) DitherRow(mbY);
     }
 
     private void ParseIntraModeRow(int mbY)

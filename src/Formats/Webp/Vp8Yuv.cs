@@ -16,16 +16,16 @@ internal static class Vp8Yuv
     private const int YuvFix = 16;
     private const int YuvHalf = 1 << (YuvFix - 1);
 
-    // libwebp BV.601 固定点系数（Y / U / V）。
+    // libwebp src/dsp/yuv.h 的 BT.601 固定点系数（Y / U / V），逐值对齐。
     private const int YR = 16839;
     private const int YG = 33059;
     private const int YB = 6420;
     private const int UR = -9719;
-    private const int UG = -19070;
-    private const int UB = 28794;
-    private const int VR = 28794;
-    private const int VG = -24121;
-    private const int VB = -4680;
+    private const int UG = -19081;
+    private const int UB = 28800;
+    private const int VR = 28800;
+    private const int VG = -24116;
+    private const int VB = -4684;
 
     /// <summary>色度平面行距（半宽）。</summary>
     internal static int ChromaWidth(int width) => (width + 1) / 2;
@@ -100,8 +100,11 @@ internal static class Vp8Yuv
                 long offset = (long)(128 << YuvFix) * weight;
                 long round = (long)YuvHalf * weight;
                 int idx = cy * cw + cx;
-                u[idx] = (byte)((uValue + round + offset) / (weight << YuvFix));
-                v[idx] = (byte)((vValue + round + offset) / (weight << YuvFix));
+                // libwebp VP8ClipUV：色度钳位到 [0,255]，避免极端 RGB 下 byte 回绕。
+                long uRaw = (uValue + round + offset) / (weight << YuvFix);
+                long vRaw = (vValue + round + offset) / (weight << YuvFix);
+                u[idx] = (byte)(uRaw < 0 ? 0 : uRaw > 255 ? 255 : uRaw);
+                v[idx] = (byte)(vRaw < 0 ? 0 : vRaw > 255 ? 255 : vRaw);
             }
         }
     }

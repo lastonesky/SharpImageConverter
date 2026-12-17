@@ -188,7 +188,11 @@ public static class WebpAnimationWriter
                 byte[] alph = AlphEncoder.Encode(alpha, rectWidth, rectHeight);
                 WebpChunkWriter.AppendChunk(subChunks, WebpChunkId.Alph, alph);
             }
-            byte[] vp8 = Vp8Encoder.Encode(rectRgba, rectWidth, rectHeight, options.Quality);
+            // 对照 libwebp anim_encode.c:872：有损混合帧关闭环内滤波，避免重建像素的
+            // 块效应在后续帧的差异编码中被放大。
+            bool useBlending = !noBlend;
+            byte[] vp8 = Vp8Encoder.Encode(rectRgba, rectWidth, rectHeight, options.Quality,
+                method: 4, disableLoopFilter: useBlending);
             WebpChunkWriter.AppendChunk(subChunks, WebpChunkId.Vp8, vp8);
         }
 

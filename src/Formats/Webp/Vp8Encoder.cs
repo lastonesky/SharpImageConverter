@@ -144,6 +144,10 @@ internal sealed class Vp8Encoder
 
     private Vp8BoolEncoder _part0;
     private Vp8BoolEncoder _tokens;
+    /// <summary>token 分区编码器数组；_tokens 始终指向当前宏块行所用的那一个。</summary>
+    private Vp8BoolEncoder[] _tokenEncoders = Array.Empty<Vp8BoolEncoder>();
+    /// <summary>log2(token 分区数)，0..3（即 1/2/4/8 个分区），写入帧头。</summary>
+    private int _numPartsLog2;
 
     /// <summary>是否启用分段（平坦宏块用稍粗量化）。降级模式下关闭以省每宏块分段位。</summary>
     private bool _useSegmentation;
@@ -160,15 +164,6 @@ internal sealed class Vp8Encoder
     /// <summary>第一遍统计：skip 宏块数 / 宏块总数（真实写位调用各计一次，成本试探不计）。</summary>
     private long _skipCount;
     private long _mbCount;
-
-    /// <summary>块内 AC（光栅序 1..15）是否全零。</summary>
-    private static bool IsAcZero(ReadOnlySpan<int> coeffs)
-    {
-        for (int i = 1; i < 16; i++)
-            if (coeffs[i] != 0)
-                return false;
-        return true;
-    }
 
     /// <summary>当前生效的 token 概率表（第一遍为默认表，第二遍为统计更新后的表）。</summary>
     private byte[,,,] _probs;
@@ -222,6 +217,9 @@ internal sealed class Vp8Encoder
     /// <summary>环内滤波强度（0..63）。0 表示不滤波。</summary>
     private int _filterLevel;
 
+    /// <summary>动图混合帧用：关闭环内滤波，避免重建像素的块效应污染后续帧差异。</summary>
+    private readonly bool _disableLoopFilter;
+
     /// <summary>分段的方差阈值（×100）：0.25 / 1 / 4。</summary>
     private static readonly int[] SegVarThresholds = { 25, 100, 400 };
 
@@ -273,11 +271,15 @@ internal sealed class Vp8Encoder
     private const int LambdaScale = 300;
 
     /// <summary>
-    /// 系数 trellis 的 λ 比例系数：<c>λQ8 = TrellisLambda × dq</c>（dq 为所在块的 AC/DC 步长）。
-    /// 标定结果见 <c>docs/WebpEncoder.md</c>：6 图 × q50/75/90/95 的 24 组对照。
-    /// 取值再大能换来更多体积收益，但高 q 下照片会明显掉 PSNR（实测 48→75 时 q95 掉 0.9dB）。
+    /// 系数 trellis 的 λ（与位成本同一量纲），采用 libwebp <c>quant_enc.c</c> 的二次模型：
+    /// <c>lambda_trellis_i4 = (7·q²)&gt;&gt;3</c>、<c>lambda_trellis_i16 = q²&gt;&gt;2</c>。
+    /// λ 随量化步长平方增长，符合「率失真权衡 ∝ 量化误差²」，替代旧的线性 36·dq。
+    /// 在典型步长 dq≈40 处两者几乎相同（(7·40²)>>3=1400 vs 36·40=1440），
+    /// 保证与既有实测标定的连续性。本实现的 trellis 失真固定在系数域（65536·diff²），
+    /// 故只取 libwebp 的二次形状，不引入其 kWeightTrellis 频率权重。
     /// </summary>
-    private const int TrellisLambda = 36;
+    private static int TrellisLambdaI4(int dq) => (7 * dq * dq) >> 3;
+    private static int TrellisLambdaI16(int dq) => (dq * dq) >> 2;
 
     /// <summary>trellis 的预分配工作区（每编码器独占，无逐块堆分配）。</summary>
     private readonly Vp8TrellisScratch _trellis = new();
@@ -367,9 +369,11 @@ internal sealed class Vp8Encoder
     private readonly int[] _i4QuantBak = new int[256];
     private readonly int[] _i4CodesBak = new int[16];
 
-    internal Vp8Encoder(ReadOnlySpan<byte> rgba, int width, int height, int baseQ, bool fast = false)
+    internal Vp8Encoder(ReadOnlySpan<byte> rgba, int width, int height, int baseQ,
+        bool fast = false, bool disableLoopFilter = false)
     {
         _fast = fast;
+        _disableLoopFilter = disableLoopFilter;
         _width = width;
         _height = height;
         _mbW = (width + 15) >> 4;
@@ -399,7 +403,7 @@ internal sealed class Vp8Encoder
 
         int q = Math.Clamp(baseQ, 0, 127);
         _baseQ = q;
-        _filterLevel = EstimateFilterLevel(q);
+        _filterLevel = _disableLoopFilter ? 0 : EstimateFilterLevel(q);
 
         // 分段量化：按 16×16 源亮度的活动度把宏块分成 4 档（0 最平坦、3 最纹理）。
         // 平坦段不再额外加粗——此前 +2 让纯色场景的同 q PSNR 比 libwebp 低约 9 dB
@@ -413,8 +417,15 @@ internal sealed class Vp8Encoder
         BuildSegmentMap();
         BuildQuantTables();
 
+        // token 分区数：对照 libwebp frame_enc.c，按宏块行数选择 1/2/4/8 个分区。
+        // 多分区把 token 流按宏块行交错分到多个 bool 编码器，可突破单分区 512KB
+        // 上限并让解码端按行并行；小图用单分区以省掉分区大小表与首字节开销。
+        _numPartsLog2 = _mbH >= 16 ? 2 : _mbH >= 4 ? 1 : 0;
         _part0 = new Vp8BoolEncoder(1024);
-        _tokens = new Vp8BoolEncoder(1024);
+        _tokenEncoders = new Vp8BoolEncoder[1 << _numPartsLog2];
+        for (int i = 0; i < _tokenEncoders.Length; i++)
+            _tokenEncoders[i] = new Vp8BoolEncoder(1024);
+        _tokens = _tokenEncoders[0];
 
         _probs = CopyDefaultProbs();
 
@@ -435,6 +446,15 @@ internal sealed class Vp8Encoder
     /// <param name="quality">0..100 的质量参数，单调映射为内部 q index。</param>
     internal static byte[] Encode(ReadOnlySpan<byte> rgba, int width, int height, float quality, int method = 4)
         => Encode(rgba, width, height, quality, method, diagnostics: null);
+
+    /// <summary>动图混合帧用重载：<paramref name="disableLoopFilter"/> 为 true 时关闭环内滤波。</summary>
+    internal static byte[] Encode(ReadOnlySpan<byte> rgba, int width, int height, float quality,
+        int method, bool disableLoopFilter)
+    {
+        var encoder = new Vp8Encoder(rgba, width, height, QualityToQIndex(quality),
+            fast: method <= 4, disableLoopFilter: disableLoopFilter);
+        return encoder.EncodeFrame(method);
+    }
 
     /// <summary>
     /// <see cref="Encode(ReadOnlySpan{byte}, int, int, float, int)"/> 的诊断重载：
@@ -650,7 +670,9 @@ internal sealed class Vp8Encoder
         _replayDecisions = !statsOnly && _decisionsValid;
         _probeAborted = false;
         _part0 = new Vp8BoolEncoder(1024);
-        _tokens = new Vp8BoolEncoder(1024);
+        for (int i = 0; i < _tokenEncoders.Length; i++)
+            _tokenEncoders[i] = new Vp8BoolEncoder(1024);
+        _tokens = _tokenEncoders[0];
 
         if (_recordDecisions)
         {
@@ -727,6 +749,10 @@ internal sealed class Vp8Encoder
 
         for (int mbY = 0; mbY < _mbH; mbY++)
         {
+            // 与解码端 _parts[mbY & numPartsMinusOne] 严格对应：每宏块行 token 写入
+            // 对应分区的 bool 编码器。成本探针会临时把 _tokens 换成 _costEnc 并恢复，
+            // 不影响这里的行级绑定。
+            _tokens = _tokenEncoders[mbY & (_tokenEncoders.Length - 1)];
             for (int mbX = 0; mbX < _mbW; mbX++)
                 EncodeMacroblock(mbX, mbY);
 
@@ -753,15 +779,21 @@ internal sealed class Vp8Encoder
             _decisionsValid = true;
 
         byte[] part0 = _part0.Finish();
-        byte[] tokens = _tokens.Finish();
+        var tokenParts = new byte[_tokenEncoders.Length][];
+        long tokenBytes = 0;
+        for (int i = 0; i < _tokenEncoders.Length; i++)
+        {
+            tokenParts[i] = _tokenEncoders[i].Finish();
+            tokenBytes += tokenParts[i].Length;
+        }
         if (!_statsOnly)
             MeasureReconError();
         Diagnostics.BaseQ = _baseQ;
         Diagnostics.FilterLevel = _filterLevel;
         Diagnostics.Partition0Bytes = part0.Length;
-        Diagnostics.TokenBytes = tokens.Length;
+        Diagnostics.TokenBytes = (int)tokenBytes;
         // 快档单遍若因 partition0 超预算提前中断，产物是不完整的残帧，直接丢弃重跑。
-        return assemble && !_probeAborted ? AssembleFrame(part0, tokens) : part0;
+        return assemble && !_probeAborted ? AssembleFrame(part0, tokenParts) : part0;
     }
 
     /// <summary>
@@ -808,6 +840,14 @@ internal sealed class Vp8Encoder
     /// </summary>
     private void SelectFilterLevel()
     {
+        if (_disableLoopFilter)
+        {
+            // 对照 libwebp anim_encode.c:872 —— 混合帧关闭滤波，避免重建像素块效应
+            // 在后续帧的差异编码中被放大。帧头写 0，解码端同样不滤波。
+            _filterLevel = 0;
+            Array.Clear(_segLfDelta);
+            return;
+        }
         if (_fast)
         {
             // 快档用构造时的 q→level 查表值，分段 delta 保持全 0；
@@ -1043,7 +1083,7 @@ internal sealed class Vp8Encoder
         _part0.PutLiteral(0, 3); // sharpness_level
         _part0.PutBitUniform(0); // loop_filter_adj_enable
 
-        _part0.PutLiteral(0, 2); // log2_nbr_of_dct_partitions = 1 个分区
+        _part0.PutLiteral(_numPartsLog2, 2); // log2_nbr_of_dct_partitions
 
         // 量化：base_q + 5 个 delta（亮度全 0，色度按 UvDcDeltaQ / UvAcDeltaQ 变细）。
         // PutSignedBits 自身写“是否非零”标志，语义与解码端的 GetSignedValue(4) 一致。
@@ -1082,14 +1122,19 @@ internal sealed class Vp8Encoder
         _part0.PutLiteral(_skipProb, 8); // prob_skip_false（按第一遍统计自适应）
     }
 
-    private byte[] AssembleFrame(byte[] part0, byte[] tokens)
+    private byte[] AssembleFrame(byte[] part0, byte[][] tokenParts)
     {
         if (part0.Length >= (1 << 19))
             throw new InvalidOperationException(
                 $"VP8 partition0 长度 {part0.Length} 超出 19 位上限；请降低质量参数或图像尺寸");
 
+        int numPartsMinusOne = tokenParts.Length - 1;
+        long tokenBytes = 0;
+        foreach (var p in tokenParts) tokenBytes += p.Length;
+
         long tag = 0x10 | ((long)part0.Length << 5);
-        var frame = new byte[10 + part0.Length + tokens.Length];
+        int sizeTableBytes = 3 * numPartsMinusOne;
+        var frame = new byte[10 + part0.Length + sizeTableBytes + tokenBytes];
         frame[0] = (byte)tag;
         frame[1] = (byte)(tag >> 8);
         frame[2] = (byte)(tag >> 16);
@@ -1100,8 +1145,23 @@ internal sealed class Vp8Encoder
         frame[7] = (byte)((_width >> 8) & 0x3f);
         frame[8] = (byte)(_height & 0xff);
         frame[9] = (byte)((_height >> 8) & 0x3f);
-        Array.Copy(part0, 0, frame, 10, part0.Length);
-        Array.Copy(tokens, 0, frame, 10 + part0.Length, tokens.Length);
+        int pos = 10;
+        Array.Copy(part0, 0, frame, pos, part0.Length);
+        pos += part0.Length;
+
+        // 分区大小表：前 numParts-1 个分区各写 24-bit 长度，最后一个分区长度隐含到帧尾。
+        for (int i = 0; i < numPartsMinusOne; i++)
+        {
+            int sz = tokenParts[i].Length;
+            frame[pos++] = (byte)sz;
+            frame[pos++] = (byte)(sz >> 8);
+            frame[pos++] = (byte)(sz >> 16);
+        }
+        foreach (var p in tokenParts)
+        {
+            Array.Copy(p, 0, frame, pos, p.Length);
+            pos += p.Length;
+        }
         return frame;
     }
 
@@ -1584,7 +1644,7 @@ internal sealed class Vp8Encoder
                 _blockCoef, _lumaQuant.AsSpan(dst, 16), _lumaSlots.AsSpan(dst, 16),
                 first: 0, type: 3, ctx: context,
                 dcStep: _y1Dc[seg], acStep: _y1Ac[seg],
-                nodeCosts: _nodeCost, lambdaQ8: TrellisLambda * _y1Ac[seg],
+                nodeCosts: _nodeCost, lambdaQ8: TrellisLambdaI4(_y1Ac[seg]),
                 distortionWeight: 1, scratch: _trellis);
         }
         else
@@ -1788,7 +1848,7 @@ internal sealed class Vp8Encoder
                 _y2Coef, _y2Quant, _y2Dequant,
                 first: 0, type: 1, ctx: y2Ctx,
                 dcStep: _y2Dc[seg], acStep: _y2Ac[seg],
-                nodeCosts: _nodeCost, lambdaQ8: TrellisLambda * _y2Ac[seg],
+                nodeCosts: _nodeCost, lambdaQ8: TrellisLambdaI16(_y2Ac[seg]),
                 distortionWeight: 4, scratch: _trellis);
         _y2Nz = lastY2 < 0 ? 0 : lastY2 + 1;
         if (lastY2 >= 0)
@@ -1828,7 +1888,7 @@ internal sealed class Vp8Encoder
                         _lumaCoef.AsSpan(dst, 16), _lumaQuant.AsSpan(dst, 16), _lumaSlots.AsSpan(dst, 16),
                         first: 1, type: 0, ctx: bctx,
                         dcStep: _y1Dc[seg], acStep: _y1Ac[seg],
-                        nodeCosts: _nodeCost, lambdaQ8: TrellisLambda * _y1Ac[seg],
+                        nodeCosts: _nodeCost, lambdaQ8: TrellisLambdaI4(_y1Ac[seg]),
                         distortionWeight: 1, scratch: _trellis);
                 if (last >= 0)
                     _anyCoefficient = true;
@@ -1872,22 +1932,13 @@ internal sealed class Vp8Encoder
                     ComputeResidualUv(mbX, mbY, ch >> 1, block, _residual);
                     Vp8ForwardTransform.Dct4x4(_residual, _blockCoef);
 
-                    int bctx = l + (tnz & 1);
-                    // 纯 DC 块（AC 全零）不走 trellis：色度 DC 预测在平坦区会形成
-                    // ±1 的残差极限环，trellis 的系数域失真看不穿「重建只能落在
-                    // 整数像素格上」这件事，会逐块买一个 token 反向过冲（libwebp 干脆
-                    // 对 UV 完全关掉 trellis，见 DO_TRELLIS_UV 0）。有 AC 的块仍走 trellis。
-                    bool flatBlock = IsAcZero(_blockCoef);
-                    int last = _fast || flatBlock
-                        ? QuantizeBlockScalar(_blockCoef, _uvQuant.AsSpan(index * 16, 16),
-                            _uvSlots.AsSpan(index * 16, 16), first: 0, type: 2,
-                            dcStep: _uvDc[seg], acStep: _uvAc[seg])
-                        : Vp8Trellis.Quantize(
-                            _blockCoef, _uvQuant.AsSpan(index * 16, 16), _uvSlots.AsSpan(index * 16, 16),
-                            first: 0, type: 2, ctx: bctx,
-                            dcStep: _uvDc[seg], acStep: _uvAc[seg],
-                            nodeCosts: _nodeCost, lambdaQ8: TrellisLambda * _uvAc[seg],
-                            distortionWeight: 1, scratch: _trellis);
+                    // 色度块始终走标量量化：对齐 libwebp 的 DO_TRELLIS_UV=0
+                    // （"disable trellis for UV. Risky. Not worth."）。色度 DC 预测在平坦区
+                    // 会形成 ±1 残差极限环，系数域 trellis 看不穿「重建只能落在整数像素格上」，
+                    // 会逐块买 token 反向过冲，既掉 PSNR 又涨体积。
+                    int last = QuantizeBlockScalar(_blockCoef, _uvQuant.AsSpan(index * 16, 16),
+                        _uvSlots.AsSpan(index * 16, 16), first: 0, type: 2,
+                        dcStep: _uvDc[seg], acStep: _uvAc[seg]);
                     if (last >= 0)
                         _anyCoefficient = true;
 

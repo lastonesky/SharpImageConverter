@@ -20,6 +20,10 @@ namespace SharpImageConverter.Formats.Webp;
 /// </summary>
 internal static class AlphEncoder
 {
+    /// <summary>压缩方式（写入头部 bits 0~1）：0 = 未压缩，1 = VP8L。</summary>
+    private const int CompressionNone = 0;
+    private const int CompressionVp8L = 1;
+
     /// <summary>过滤方式（写入头部 bits 2~3）。</summary>
     internal const int FilterNone = 0;
     internal const int FilterHorizontal = 1;
@@ -113,8 +117,19 @@ internal static class AlphEncoder
             throw new WebpBitstreamException("VP8L 编码器输出过短，无法作为 ALPH 负载");
 
         // 去掉 VP8L 5 字节帧头（40 bit 恰好字节对齐），其余即为 ALPH 所需的裸图像流。
-        var result = new byte[1 + vp8l.Length - Vp8LHeaderBytes];
-        result[0] = (byte)(1 | (filter << 2));
+        int compressedBytes = vp8l.Length - Vp8LHeaderBytes;
+        // 对照 libwebp alpha_enc.c:150 —— 压缩后比原始残差还大时回退到未压缩模式，
+        // 负载写「过滤后的残差」（method=0 仍应用逆滤波，见 AlphDecoder.ApplyInverseFilter）。
+        if (compressedBytes > residual.Length)
+        {
+            var raw = new byte[1 + residual.Length];
+            raw[0] = (byte)(CompressionNone | (filter << 2));
+            residual.CopyTo(raw.AsSpan(1));
+            return raw;
+        }
+
+        var result = new byte[1 + compressedBytes];
+        result[0] = (byte)(CompressionVp8L | (filter << 2));
         vp8l.AsSpan(Vp8LHeaderBytes).CopyTo(result.AsSpan(1));
         return result;
     }

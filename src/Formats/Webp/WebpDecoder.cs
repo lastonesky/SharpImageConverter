@@ -96,6 +96,21 @@ public static class WebpDecoder
     }
 
     /// <summary>
+    /// 从完整字节数组解码有损 WebP，并对低量化色度块叠加抖动以抑制色带。
+    /// </summary>
+    /// <param name="data">完整 WebP 文件字节。</param>
+    /// <param name="width">输出宽度。</param>
+    /// <param name="height">输出高度。</param>
+    /// <param name="ditheringStrength">抖动力度 0..100，对应 libwebp 的
+    /// <c>WebPDecoderOptions.dithering_strength</c>；0 与默认解码一致，仅对 VP8 有损静态图生效。</param>
+    public static byte[] DecodeRgba(byte[] data, out int width, out int height, int ditheringStrength)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var container = WebpContainer.Load(data);
+        return DecodeRgbaFromContainer(container, out width, out height, ditheringStrength);
+    }
+
+    /// <summary>
     /// 从完整字节数组解码到调用方缓冲区（静态图零整幅拷贝）。
     /// </summary>
     public static void DecodeRgbaInto(byte[] data, Span<byte> dst, out int width, out int height)
@@ -235,7 +250,7 @@ public static class WebpDecoder
         return EnumerateFramesCore(container, info);
     }
 
-    private static byte[] DecodeRgbaFromContainer(WebpContainer container, out int width, out int height)
+    private static byte[] DecodeRgbaFromContainer(WebpContainer container, out int width, out int height, int ditheringStrength = 0)
     {
         // 动图：逐帧解码并只保留最后一帧画布，避免为整段动图驻留全部快照
         if (container.IsAnimation)
@@ -256,7 +271,7 @@ public static class WebpDecoder
         // 有损 VP8：仅支持关键帧（非关键帧由 Vp8Decoder 抛 WebpUnsupportedException）
         if (primary.Id == WebpChunkId.Vp8)
         {
-            var rgba8 = DecodeVp8Chunk(primary.GetData(container.RawData), out width, out height);
+            var rgba8 = DecodeVp8Chunk(primary.GetData(container.RawData), out width, out height, ditheringStrength);
             ValidateStaticCanvas(container, width, height);
             ValidatePixelCount(width, height);
             ApplyAlphChunk(container, rgba8, width, height);
@@ -376,9 +391,9 @@ public static class WebpDecoder
     }
 
     /// <summary>解码 VP8 chunk 为 RGBA（仅关键帧；非关键帧抛 <see cref="WebpUnsupportedException"/>）。</summary>
-    private static byte[] DecodeVp8Chunk(ReadOnlySpan<byte> data, out int width, out int height)
+    private static byte[] DecodeVp8Chunk(ReadOnlySpan<byte> data, out int width, out int height, int ditheringStrength = 0)
     {
-        var img = Vp8Decoder.Decode(data);
+        var img = Vp8Decoder.Decode(data, ditheringStrength);
         width = img.Width;
         height = img.Height;
         return Vp8YuvToRgb.ConvertToRgba(img.Y, img.U, img.V, img.Width, img.Height, img.StrideY, img.StrideUV);
