@@ -7,9 +7,10 @@ namespace SharpImageConverter.Formats.Webp;
 /// <c>Y = (16839·R + 33059·G + 6420·B + 32768 + 16·2^16) &gt;&gt; 16</c>，
 /// 色度 <c>U/V</c> 同样为其固定点系数，偏置 128。
 ///
-/// 色度下采样默认采用 2×2 盒式平均（与 libwebp 默认编码路径一致）：
-/// 先把 4 个像素的 RGB 求和，再用放大 2 位的舍入与偏置一次性转换，等价于“先平均后转换”。
-/// 非偶宽高的最后一列/行通过边缘复制参与平均。
+/// 色度下采样采用 2×2 子块平均，但按 libwebp 默认路径（<c>USE_GAMMA_COMPRESSION</c>
+/// 编译期无条件开启）先逐像素把 gamma 编码的 RGB 解码到线性光域求和，再编码回 gamma，
+/// 最后一次性转成 U/V。线性域平均能补偿色度子采样的分辨率损失，抑制高对比边缘偏色。
+/// 非偶宽高的最后一列/行通过边缘复制参与平均（与 libwebp 的 SUM2 / stride=0 末行等价）。
 /// </summary>
 internal static class Vp8Yuv
 {
@@ -26,6 +27,44 @@ internal static class Vp8Yuv
     private const int VR = 28800;
     private const int VG = -24116;
     private const int VB = -4684;
+
+    // libwebp dsp/yuv.c 的 gamma 校正表（USE_GAMMA_COMPRESSION 默认开启）：
+    // GammaToLinear: 8bit gamma → 12bit 线性光；LinearToGamma: 线性 → 4× 的 gamma 值。
+    private const int GammaFix = 12;
+    private const int GammaTabFix = 7;
+    private const int GammaTabSize = 1 << (GammaFix - GammaTabFix); // 32
+    private const double KGamma = 0.80;
+    private const int GammaScale = (1 << GammaFix) - 1;       // 4095
+    private const int GammaTabScale = 1 << GammaTabFix;        // 128
+    private const int GammaTabRounder = (1 << GammaTabFix) >> 1; // 64
+
+    private static readonly ushort[] KGammaToLinearTab = new ushort[256];
+    private static readonly int[] KLinearToGammaTab = new int[GammaTabSize + 1];
+
+    static Vp8Yuv()
+    {
+        // 与 WebPInitGammaTables 逐式一致：+0.5 后截断（round-half-up）。
+        double scale = (double)(1 << GammaTabFix) / GammaScale;
+        double norm = 1.0 / 255.0;
+        for (int v = 0; v <= 255; v++)
+            KGammaToLinearTab[v] = (ushort)(Math.Pow(norm * v, KGamma) * GammaScale + 0.5);
+        for (int v = 0; v <= GammaTabSize; v++)
+            KLinearToGammaTab[v] = (int)(255.0 * Math.Pow(scale * v, 1.0 / KGamma) + 0.5);
+    }
+
+    private static int GammaToLinear(int v) => KGammaToLinearTab[v];
+
+    /// <summary>线性值插值回 4× gamma 值（Interpolate + (y+64)&gt;&gt;7）。</summary>
+    private static int LinearToGamma(int baseValue, int shift)
+    {
+        int v = baseValue << shift;
+        int tabPos = v >> (GammaTabFix + 2);              // 整数部分（>>9）
+        int x = v & ((GammaTabScale << 2) - 1);           // 小数部分（&511）
+        int v0 = KLinearToGammaTab[tabPos];
+        int v1 = KLinearToGammaTab[tabPos + 1];
+        int y = v1 * x + v0 * ((GammaTabScale << 2) - x); // 注意 x 配 v1
+        return (y + GammaTabRounder) >> GammaTabFix;
+    }
 
     /// <summary>色度平面行距（半宽）。</summary>
     internal static int ChromaWidth(int width) => (width + 1) / 2;
@@ -73,10 +112,23 @@ internal static class Vp8Yuv
                     int x1 = Math.Min(x0 + 1, width - 1);
                     int y0 = cy * 2;
                     int y1 = Math.Min(y0 + 1, height - 1);
-                    Accumulate(rgba, width, x0, y0, 1, ref sumR, ref sumG, ref sumB);
-                    Accumulate(rgba, width, x1, y0, 1, ref sumR, ref sumG, ref sumB);
-                    Accumulate(rgba, width, x0, y1, 1, ref sumR, ref sumG, ref sumB);
-                    Accumulate(rgba, width, x1, y1, 1, ref sumR, ref sumG, ref sumB);
+                    // SUM4：4 个采样点先各自 gamma→linear，线性域求和，再一次性 linear→gamma。
+                    // 边缘复制的点会被重复求和，与 libwebp 奇宽 SUM2(shift=1)/末行 stride=0 等价。
+                    long linR = GammaToLinear(rgba[((y0 * width + x0) * 4)])
+                              + GammaToLinear(rgba[((y0 * width + x1) * 4)])
+                              + GammaToLinear(rgba[((y1 * width + x0) * 4)])
+                              + GammaToLinear(rgba[((y1 * width + x1) * 4)]);
+                    long linG = GammaToLinear(rgba[((y0 * width + x0) * 4) + 1])
+                              + GammaToLinear(rgba[((y0 * width + x1) * 4) + 1])
+                              + GammaToLinear(rgba[((y1 * width + x0) * 4) + 1])
+                              + GammaToLinear(rgba[((y1 * width + x1) * 4) + 1]);
+                    long linB = GammaToLinear(rgba[((y0 * width + x0) * 4) + 2])
+                              + GammaToLinear(rgba[((y0 * width + x1) * 4) + 2])
+                              + GammaToLinear(rgba[((y1 * width + x0) * 4) + 2])
+                              + GammaToLinear(rgba[((y1 * width + x1) * 4) + 2]);
+                    sumR = LinearToGamma((int)linR, 0);
+                    sumG = LinearToGamma((int)linG, 0);
+                    sumB = LinearToGamma((int)linB, 0);
                     weight = 4;
                 }
                 else
