@@ -38,8 +38,14 @@ internal static class Vp8Yuv
     private const int GammaTabScale = 1 << GammaTabFix;        // 128
     private const int GammaTabRounder = (1 << GammaTabFix) >> 1; // 64
 
+    // libwebp yuv.c 的逆 alpha 乘法表（USE_INVERSE_ALPHA_TABLE）：
+    // (sum * kInvAlpha[a]) >> (AlphaFix - 2) 近似 4*sum/a。
+    private const int AlphaFix = 19;
+    private const int AlphaSumMax = 4 * 255;
+
     private static readonly ushort[] KGammaToLinearTab = new ushort[256];
     private static readonly int[] KLinearToGammaTab = new int[GammaTabSize + 1];
+    private static readonly int[] KInvAlpha = new int[AlphaSumMax + 1];
 
     static Vp8Yuv()
     {
@@ -50,6 +56,10 @@ internal static class Vp8Yuv
             KGammaToLinearTab[v] = (ushort)(Math.Pow(norm * v, KGamma) * GammaScale + 0.5);
         for (int v = 0; v <= GammaTabSize; v++)
             KLinearToGammaTab[v] = (int)(255.0 * Math.Pow(scale * v, 1.0 / KGamma) + 0.5);
+
+        uint numerator = ((1u << (AlphaFix - 2)) - 1) << 2;
+        for (int a = 1; a <= AlphaSumMax; a++)
+            KInvAlpha[a] = (int)(numerator / (uint)a);
     }
 
     private static int GammaToLinear(int v) => KGammaToLinearTab[v];
@@ -112,23 +122,39 @@ internal static class Vp8Yuv
                     int x1 = Math.Min(x0 + 1, width - 1);
                     int y0 = cy * 2;
                     int y1 = Math.Min(y0 + 1, height - 1);
-                    // SUM4：4 个采样点先各自 gamma→linear，线性域求和，再一次性 linear→gamma。
-                    // 边缘复制的点会被重复求和，与 libwebp 奇宽 SUM2(shift=1)/末行 stride=0 等价。
-                    long linR = GammaToLinear(rgba[((y0 * width + x0) * 4)])
-                              + GammaToLinear(rgba[((y0 * width + x1) * 4)])
-                              + GammaToLinear(rgba[((y1 * width + x0) * 4)])
-                              + GammaToLinear(rgba[((y1 * width + x1) * 4)]);
-                    long linG = GammaToLinear(rgba[((y0 * width + x0) * 4) + 1])
-                              + GammaToLinear(rgba[((y0 * width + x1) * 4) + 1])
-                              + GammaToLinear(rgba[((y1 * width + x0) * 4) + 1])
-                              + GammaToLinear(rgba[((y1 * width + x1) * 4) + 1]);
-                    long linB = GammaToLinear(rgba[((y0 * width + x0) * 4) + 2])
-                              + GammaToLinear(rgba[((y0 * width + x1) * 4) + 2])
-                              + GammaToLinear(rgba[((y1 * width + x0) * 4) + 2])
-                              + GammaToLinear(rgba[((y1 * width + x1) * 4) + 2]);
-                    sumR = LinearToGamma((int)linR, 0);
-                    sumG = LinearToGamma((int)linG, 0);
-                    sumB = LinearToGamma((int)linB, 0);
+                    int i00 = (y0 * width + x0) * 4;
+                    int i10 = (y0 * width + x1) * 4;
+                    int i01 = (y1 * width + x0) * 4;
+                    int i11 = (y1 * width + x1) * 4;
+                    int alphaSum = rgba[i00 + 3] + rgba[i10 + 3] + rgba[i01 + 3] + rgba[i11 + 3];
+                    if (alphaSum == 0 || alphaSum == AlphaSumMax)
+                    {
+                        // SUM4：4 个采样点先各自 gamma→linear，线性域求和，再一次性 linear→gamma。
+                        // 边缘复制的点会被重复求和，与 libwebp 奇宽 SUM2(shift=1)/末行 stride=0 等价。
+                        long linR = GammaToLinear(rgba[i00])
+                                  + GammaToLinear(rgba[i10])
+                                  + GammaToLinear(rgba[i01])
+                                  + GammaToLinear(rgba[i11]);
+                        long linG = GammaToLinear(rgba[i00 + 1])
+                                  + GammaToLinear(rgba[i10 + 1])
+                                  + GammaToLinear(rgba[i01 + 1])
+                                  + GammaToLinear(rgba[i11 + 1]);
+                        long linB = GammaToLinear(rgba[i00 + 2])
+                                  + GammaToLinear(rgba[i10 + 2])
+                                  + GammaToLinear(rgba[i01 + 2])
+                                  + GammaToLinear(rgba[i11 + 2]);
+                        sumR = LinearToGamma((int)linR, 0);
+                        sumG = LinearToGamma((int)linG, 0);
+                        sumB = LinearToGamma((int)linB, 0);
+                    }
+                    else
+                    {
+                        // WebPAccumulateRGBA 的 alpha 加权路径：透明/半透明像素按 alpha 加权
+                        // 参与线性光平均，避免全透明像素的 RGB 向色度渗色。
+                        sumR = WeightedGamma(rgba, i00, i10, i01, i11, 0, alphaSum);
+                        sumG = WeightedGamma(rgba, i00, i10, i01, i11, 1, alphaSum);
+                        sumB = WeightedGamma(rgba, i00, i10, i01, i11, 2, alphaSum);
+                    }
                     weight = 4;
                 }
                 else
@@ -159,6 +185,21 @@ internal static class Vp8Yuv
                 v[idx] = (byte)(vRaw < 0 ? 0 : vRaw > 255 ? 255 : vRaw);
             }
         }
+    }
+
+    /// <summary>
+    /// alpha 加权的线性光平均（libwebp LinearToGammaWeighted + DIVIDE_BY_ALPHA）：
+    /// sum = Σ a_i·linear(p_i)，结果按 4× 归一化后线性→gamma。
+    /// </summary>
+    private static int WeightedGamma(ReadOnlySpan<byte> rgba,
+        int i00, int i10, int i01, int i11, int channel, int alphaSum)
+    {
+        long sum = (long)rgba[i00 + 3] * GammaToLinear(rgba[i00 + channel])
+                 + (long)rgba[i10 + 3] * GammaToLinear(rgba[i10 + channel])
+                 + (long)rgba[i01 + 3] * GammaToLinear(rgba[i01 + channel])
+                 + (long)rgba[i11 + 3] * GammaToLinear(rgba[i11 + channel]);
+        int avg = (int)((sum * KInvAlpha[alphaSum]) >> (AlphaFix - 2));
+        return LinearToGamma(avg, 0);
     }
 
     private static readonly int[] FancyWeights = { 1, 3, 3, 1 };

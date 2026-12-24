@@ -417,10 +417,10 @@ internal sealed class Vp8Encoder
         BuildSegmentMap();
         BuildQuantTables();
 
-        // token 分区数：对照 libwebp frame_enc.c，按宏块行数选择 1/2/4/8 个分区。
-        // 多分区把 token 流按宏块行交错分到多个 bool 编码器，可突破单分区 512KB
-        // 上限并让解码端按行并行；小图用单分区以省掉分区大小表与首字节开销。
-        _numPartsLog2 = _mbH >= 16 ? 2 : _mbH >= 4 ? 1 : 0;
+        // token 分区数：按宏块行数选择 1/2/4/8 个分区（log2 = 0..3，受 VP8 头 2-bit
+        // log2_nbr_of_dct_partitions 字段限制，最多 8 个）。多分区把 token 流按宏块行
+        // 交错分到多个 bool 编码器；小图用单分区以省掉分区大小表与首字节开销。
+        _numPartsLog2 = _mbH >= 64 ? 3 : _mbH >= 16 ? 2 : _mbH >= 4 ? 1 : 0;
         _part0 = new Vp8BoolEncoder(1024);
         _tokenEncoders = new Vp8BoolEncoder[1 << _numPartsLog2];
         for (int i = 0; i < _tokenEncoders.Length; i++)
@@ -1153,6 +1153,9 @@ internal sealed class Vp8Encoder
         for (int i = 0; i < numPartsMinusOne; i++)
         {
             int sz = tokenParts[i].Length;
+            if (sz >= (1 << 24))
+                throw new InvalidOperationException(
+                    $"VP8 token 分区 {i} 长度 {sz} 超出 24 位上限；请降低质量参数或图像尺寸");
             frame[pos++] = (byte)sz;
             frame[pos++] = (byte)(sz >> 8);
             frame[pos++] = (byte)(sz >> 16);

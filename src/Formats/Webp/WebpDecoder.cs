@@ -46,12 +46,13 @@ public static class WebpDecoder
     /// <summary>
     /// 单幅图像允许解码的最大像素数（默认 6400 万，约 256 MiB RGBA）。
     /// VP8L 规范允许最大 16384×16384（约 2.68 亿像素），需要解码超大画布时可调高此值；
-    /// 但 RGBA 缓冲区是单一 byte[]，受 .NET 数组上限约束，setter 会将其钳制到安全范围。
+    /// 但 RGBA 缓冲区是单一 byte[]，受 .NET <see cref="Array.MaxLength"/> 约束，
+    /// setter 会将其钳制到 <c>Array.MaxLength / 4</c>，保证 width·height·4 不超出数组上限。
     /// </summary>
     public static long MaxDecodedPixels
     {
         get => _maxDecodedPixels;
-        set => _maxDecodedPixels = Math.Clamp(value, 1, 536_870_911L); // (int.MaxValue / 4) 像素，RGBA 不溢出 byte[]
+        set => _maxDecodedPixels = Math.Clamp(value, 1, Array.MaxLength / 4);
     }
     private static long _maxDecodedPixels = 64_000_000;
     /// <summary>

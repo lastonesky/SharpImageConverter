@@ -105,6 +105,8 @@ internal sealed class Vp8Decoder
     private readonly int[] _y2Ac = new int[4];
     private readonly int[] _uvDc = new int[4];
     private readonly int[] _uvAc = new int[4];
+    /// <summary>每段色度 AC 的原始量化索引（q + dq_uv_ac，未 expand），供抖动幅度查表。</summary>
+    private readonly int[] _uvQuant = new int[4];
 
     // ---- token 概率与 skip 概率（RFC 6386 §13.3）----
     // 扁平表：[(type * 8 + band) * 3 + ctx] * 11 + p，与 CoeffsProba0 的四维结构等价。
@@ -486,6 +488,7 @@ internal sealed class Vp8Decoder
                     _y2Ac[i] = _y2Ac[0];
                     _uvDc[i] = _uvDc[0];
                     _uvAc[i] = _uvAc[0];
+                    _uvQuant[i] = _uvQuant[0];
                     continue;
                 }
                 q = baseQ;
@@ -502,6 +505,7 @@ internal sealed class Vp8Decoder
 
             _uvDc[i] = Vp8Tables.DcQuantTable[Clip(q + dqUvDc, 117)];
             _uvAc[i] = Vp8Tables.AcQuantTable[Clip(q + dqUvAc, 127)];
+            _uvQuant[i] = q + dqUvAc;
         }
     }
 
@@ -619,6 +623,7 @@ internal sealed class Vp8Decoder
         _uvModeOfMb = new byte[_mbW];
         _nonZeroY = new uint[_mbW];
         _nonZeroUv = new uint[_mbW];
+        _mbDither = new int[_mbW];
         _fInnerOfMb = new bool[_mbW];
     }
 
@@ -720,7 +725,9 @@ internal sealed class Vp8Decoder
         int allAmp = 0;
         for (int s = 0; s < 4; s++)
         {
-            int uvQuant = _uvAc[s]; // 近似 dqm->uv_quant（原始量化步长，未 expand）
+            // frame_dec.c VP8InitDithering 使用 dqm->uv_quant：原始量化索引（q + dq_uv_ac），
+            // 不是反量化步长 _uvAc；仅 < DITHER_AMP_TAB_SIZE(12) 时按表取幅度。
+            int uvQuant = _uvQuant[s];
             if (uvQuant < DitherAmpTabSize)
             {
                 int idx = uvQuant < 0 ? 0 : uvQuant;
@@ -765,14 +772,10 @@ internal sealed class Vp8Decoder
         int uvBase = _curOutUvBase;
         for (int mbX = 0; mbX < _mbW; mbX++)
         {
-            int segment = _segmentOfMb[mbX];
-            int amp = _segDither[segment];
+            // 每宏块抖动幅度已在残差解析时确定：显式 skip 帧为 0，
+            // 色度有 AC 系数（non_zero_uv & 0xaa）时为 0（frame_dec.c ParseResiduals / VP8DecodeMB）。
+            int amp = _mbDither[mbX];
             if (amp < MinDitherAmp)
-                continue;
-
-            // libwebp: data->dither = (non_zero_uv & 0xaaaa)?0:q->dither —— 色度有 AC 时跳过。
-            int uvNz = (_mbNz[mbX] >> 4) & 0xff;
-            if ((uvNz & 0xaa) != 0)
                 continue;
 
             int offUv = uvBase + mbX * 8;
@@ -1113,21 +1116,25 @@ internal sealed class Vp8Decoder
     {
         bool isI4X4 = _isI4X4OfMb[mbX];
         int segment = _segmentOfMb[mbX];
-        int skip = _useSkipProba ? _skipOfMb[mbX] : 0;
+        bool explicitSkip = _useSkipProba && _skipOfMb[mbX] != 0;
         int skipped;
 
-        if (skip != 0)
+        if (explicitSkip)
         {
             _leftNz = _mbNz[mbX] = 0;
             if (!isI4X4)
                 _leftNzDc = _mbNzDc[mbX] = 0;
             _nonZeroY[mbX] = 0;
             _nonZeroUv[mbX] = 0;
+            // 显式 skip 宏块不抖动（libwebp VP8DecodeMB: block->dither = 0）。
+            _mbDither[mbX] = 0;
             skipped = 1;
         }
         else
         {
             skipped = ParseResiduals(tokenBr, mbX, segment, isI4X4);
+            // libwebp ParseResiduals: block->dither = (non_zero_uv & 0xaaaa) ? 0 : q->dither。
+            _mbDither[mbX] = (_nonZeroUv[mbX] & 0xaaaa) == 0 ? _segDither[segment] : 0;
         }
 
         // f_inner = i4x4 || 本宏块存在非零系数

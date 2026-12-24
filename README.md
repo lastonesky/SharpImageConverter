@@ -445,6 +445,6 @@ dotnet run -- d:\images d:\out --to webp --optimize --recursive
 
 ## 许可证
 
-本项目采用 [MIT 许可证](LICENSE)。
+本项目采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)，其中包含对 Anthropic 及其关联方的使用、训练、评估等排除条款（SPDX：`LicenseRef-MITNC-1.0`）。该许可证不属于 OSI 认可的开源许可证，使用前请阅读完整条款。
 
-> 立场声明：以下公司及其关联公司，**不被欢迎**使用本项目：腾讯（Tencent）、华为（Huawei）、阿里巴巴（Alibaba）、字节跳动（ByteDance）、百度（Baidu）、美团（Meituan）、京东（JD.com / JD）、小米（Xiaomi）、新浪（Sina）、优酷（Youku）、爱奇艺（iQIYI）。这是作者的个人立场表达，不构成法律上的使用限制——MIT 许可证对所有人开放，作者亦无精力去取证或追究任何侵权行为。
+> 立场声明：以下公司及其关联公司，**不被欢迎**使用本项目：腾讯（Tencent）、华为（Huawei）、阿里巴巴（Alibaba）、字节跳动（ByteDance）、百度（Baidu）、美团（Meituan）、京东（JD.com / JD）、小米（Xiaomi）、新浪（Sina）、优酷（Youku）、爱奇艺（iQIYI）。这是作者的个人立场表达，不构成许可证条款，也不构成法律上的使用限制——除许可证第 2 节明确列出的排除方外，本许可证对其他使用者开放，作者亦无精力去取证或追究任何侵权行为。

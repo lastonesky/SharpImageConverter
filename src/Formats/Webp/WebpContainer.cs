@@ -324,27 +324,41 @@ public sealed class WebpContainer
         var vp8x = FindChunk(WebpChunkId.Vp8X);
         if (vp8x.HasValue) ParseVp8X(vp8x.Value);
 
-        bool animSeen = false, anmfSeen = false;
+        bool vp8xSeen = false, animSeen = false, anmfSeen = false;
         foreach (var c in _chunks)
         {
             switch (c.Id)
             {
                 case WebpChunkId.Vp8X:
-                    break; // 已在上方解析；重复 VP8X 按首个生效。
+                    // 对照 libwebp demux.c：出现多个 VP8X 视为 PARSE_ERROR。
+                    if (vp8xSeen)
+                        throw new WebpContainerException("存在多个 VP8X chunk");
+                    vp8xSeen = true;
+                    break;
                 case WebpChunkId.Anim:
-                    if (animSeen)
-                        throw new WebpContainerException("存在多个 ANIM chunk");
                     if (anmfSeen)
                         throw new WebpContainerException("ANIM chunk 必须位于所有 ANMF 之前");
-                    animSeen = true;
-                    ParseAnim(c);
+                    // 对照 libwebp demux.c：多余的 ANIM 被忽略，只有第一个生效。
+                    if (!animSeen)
+                    {
+                        animSeen = true;
+                        ParseAnim(c);
+                    }
                     break;
                 case WebpChunkId.Anmf:
                     if (!animSeen)
                         throw new WebpContainerException("ANMF chunk 之前缺少 ANIM chunk");
                     anmfSeen = true;
                     break;
+                case WebpChunkId.Vp8:
+                case WebpChunkId.Vp8L:
+                    // 对照 libwebp demux.c：动图容器不允许在顶层混入图像 chunk。
+                    if (IsAnimation)
+                        throw new WebpContainerException("动图容器不允许在顶层包含 VP8/VP8L chunk");
+                    break;
                 case WebpChunkId.Alph:
+                    if (IsAnimation)
+                        throw new WebpContainerException("动图容器不允许在顶层包含 ALPH chunk");
                     HasAlphaChunk = true;
                     // 简单格式 VP8 + ALPH 没有 VP8X 承载 alpha 标志；重写容器时
                     // 必须保留透明信息，否则元数据注入会丢失 alpha。
@@ -519,8 +533,16 @@ public sealed class WebpContainer
             int size = (int)sizeRaw;
             list.Add(new WebpChunk((WebpChunkId)idRaw, pos + 8, size));
             pos += 8 + size;
-            if ((size & 1) != 0) pos++;   // RIFF 偶数对齐
+            if ((size & 1) != 0)
+            {
+                // RIFF 偶数对齐：填充字节必须落在 ANMF 范围内。
+                if (pos >= end)
+                    throw new WebpContainerException("ANMF 子 chunk 缺少奇数长度填充字节");
+                pos++;
+            }
         }
+        if (pos != end)
+            throw new WebpContainerException("ANMF 子 chunk 区域存在未对齐的尾部数据");
         return list;
     }
 

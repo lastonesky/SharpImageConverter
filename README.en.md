@@ -410,6 +410,6 @@ dotnet run -- d:\images d:\out --to webp --optimize --recursive
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), which includes an exclusion for Anthropic and its affiliates covering use, training, evaluation, and related activities (SPDX: `LicenseRef-MITNC-1.0`). This is not an OSI-approved open source license; please read the full terms before use.
 
-> Position statement: The following companies and their affiliates are **not welcome** to use this project: Tencent (腾讯), Huawei (华为), Alibaba (阿里巴巴), ByteDance (字节跳动), Baidu (百度), Meituan (美团), JD.com / JD (京东), Xiaomi (小米), Sina (新浪), Youku (优酷), iQIYI (爱奇艺). This is the author's personal position and does not constitute a legal restriction — the MIT license is open to everyone, and the author has neither the time nor resources to pursue enforcement.
+> Position statement: The following companies and their affiliates are **not welcome** to use this project: Tencent (腾讯), Huawei (华为), Alibaba (阿里巴巴), ByteDance (字节跳动), Baidu (百度), Meituan (美团), JD.com / JD (京东), Xiaomi (小米), Sina (新浪), Youku (优酷), iQIYI (爱奇艺). This is the author's personal position and does not constitute a license term or a legal restriction — except for the Excluded Parties defined in Section 2 of the license, the license is open to other users, and the author has neither the time nor resources to pursue enforcement.

@@ -45,7 +45,7 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
   </PropertyGroup>
 
   <!-- 本仓库 origin 拉取地址是 gitee.com，Microsoft.SourceLink.GitHub 不识别该域名，
@@ -65,6 +65,7 @@
 
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="README.md" />
+    <None Include="..\LICENSE" Pack="true" PackagePath="LICENSE" />
   </ItemGroup>
 
   <ItemGroup>

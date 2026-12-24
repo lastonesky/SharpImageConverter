@@ -21,7 +21,8 @@ public enum WebpAnimationDispose
 /// <param name="Rgba">整幅画布快照，每像素 R,G,B,A 连续 4 字节。</param>
 /// <param name="DurationMs">该帧显示时长（0..16777215 毫秒）。</param>
 /// <param name="Blend">是否允许与上一帧混合；无法用混合精确表达目标像素时编码器会自动改写为不混合。</param>
-/// <param name="Dispose">该帧结束后的画布处理方式（候选择优时编码器可能改为更省体积的方式）。</param>
+/// <param name="Dispose">该帧结束后的画布处理方式；除末帧外编码器会按相邻帧的变化矩形面积重新择优，
+/// 可能改写为更省体积的方式。</param>
 public sealed record WebpAnimationFrameInput(
     byte[] Rgba, int DurationMs, bool Blend = true, WebpAnimationDispose Dispose = WebpAnimationDispose.None);
 
@@ -31,7 +32,8 @@ public sealed record WebpAnimationFrameInput(
 /// </summary>
 /// <param name="Lossless">true 时每帧使用 VP8L 无损编码，false 时使用 VP8 有损编码（带 alpha 时写 ALPH）。</param>
 /// <param name="Quality">有损编码质量（0..100），无损模式下忽略。</param>
-/// <param name="AllowMixed">逐帧按颜色数在无损/有损间择优（libwebp <c>allow_mixed</c>）。</param>
+/// <param name="AllowMixed">逐帧按颜色数在无损/有损间择优（libwebp <c>allow_mixed</c>）：
+/// 颜色数 &lt;31 只试无损，≥194 只试有损，中间区间两种都试并取体积较小者。</param>
 /// <param name="KeyFrameMin">关键帧最小间隔，窗口内不比较；默认 int.MaxValue（禁用）。</param>
 /// <param name="KeyFrameMax">关键帧最大间隔，每这么多帧强制一个；≤0 表示禁用（libwebp 默认）。</param>
 public sealed record WebpAnimationEncodeOptions(
@@ -86,12 +88,15 @@ public static class WebpAnimationWriter
         var opt = options ?? new WebpAnimationEncodeOptions();
         if (opt.Quality < 0f || opt.Quality > 100f)
             throw new ArgumentOutOfRangeException(nameof(options), "质量必须在 0..100 之间");
+        if (loopCount < 0 || loopCount > 0xFFFF)
+            throw new ArgumentOutOfRangeException(nameof(loopCount), "循环次数必须在 0..65535 之间");
 
         int pixelCount = checked(canvasWidth * canvasHeight);
         int canvasBytes = checked(pixelCount * 4);
         bool anyAlpha = false;
 
-        // 先校验所有帧尺寸并计算容器级 alpha 标志。
+        // 先校验所有帧尺寸、时长并计算容器级 alpha 标志；时长在编码前一次性校验，
+        // 避免耗时编码完成后才在组装 ANMF 头时抛异常。
         for (int i = 0; i < frames.Count; i++)
         {
             var frame = frames[i];
@@ -99,6 +104,9 @@ public static class WebpAnimationWriter
                 throw new ArgumentException($"第 {i} 帧像素为 null", nameof(frames));
             if (frame.Rgba.Length != canvasBytes)
                 throw new ArgumentException($"第 {i} 帧像素长度与画布 {canvasWidth}x{canvasHeight} 不匹配", nameof(frames));
+            if (frame.DurationMs < 0 || frame.DurationMs > MaxDuration - 1)
+                throw new ArgumentOutOfRangeException(nameof(frames),
+                    $"第 {i} 帧时长 {frame.DurationMs} 必须在 0..{MaxDuration - 1} 毫秒之间");
             if (!anyAlpha)
             {
                 for (int p = 0; p < pixelCount; p++)
@@ -114,42 +122,79 @@ public static class WebpAnimationWriter
 
         // ---- 第一遍：为每个输入帧生成差集候选，并前瞻择优 dispose / 合并相同帧 ----
         var plans = new List<FramePlan>(frames.Count);
-        byte[] canvas = new byte[canvasBytes]; // 帧 i 绘制前的画布（初始全透明）
+        byte[] initialCanvas = new byte[canvasBytes]; // 初始画布全透明
+        var seenColors = new HashSet<uint>();
 
         for (int i = 0; i < frames.Count; i++)
         {
             var frame = frames[i];
 
-            // 前瞻：用帧 i 的相对矩形面积决定上一帧的 dispose（libwebp SetPreviousDisposeMethod）。
-            byte[] before = canvas;
-            if (plans.Count > 0)
-            {
-                var prev = plans[^1];
-                before = ResolvePreviousDispose(prev, frame.Rgba, canvasWidth, canvasHeight);
-            }
-
+            // 上一帧绘制完成后的画布状态即 prev.Rgba（目标快照精确推进）。
+            byte[] before = plans.Count == 0 ? initialCanvas : plans[^1].Rgba;
             FindChangeRect(frame.Rgba, before, canvasWidth, canvasHeight,
                 out int x, out int y, out int w, out int h);
 
-            // 完全不变的帧（非首帧）：跳过并合并时长（libwebp frame_skipped）。
+            // 完全不变的非首帧跳过并合并时长（libwebp empty_rect_allowed_none）。
+            // 必须在 dispose 候选比较之前判断：dispose=background 的候选禁止空矩形，
+            // 不能因「清空上一帧后恰好等于目标」把该帧吞掉。
             if (w == 0 && plans.Count > 0)
             {
                 MergeDuration(plans, frame.DurationMs, canvasWidth, canvasHeight);
                 continue;
             }
             if (w == 0) { x = 0; y = 0; w = 1; h = 1; } // 首帧不可跳过，强制 1×1。
+            SnapRect(ref x, ref y, ref w, ref h, canvasWidth, canvasHeight);
 
-            // libwebp SnapToEvenOffsets：width += (x & 1)、height += (y & 1)，再向下对齐偏移。
-            w += x & 1;
-            h += y & 1;
-            x &= ~1;
-            y &= ~1;
-            w = Math.Min(w, canvasWidth - x);
-            h = Math.Min(h, canvasHeight - y);
+            // 前瞻：比较上一帧 dispose=none 与 dispose=background 下当前帧的变化矩形面积，
+            // 回写上一帧的 dispose 并确定当前帧绘制前应使用的画布（libwebp SetPreviousDisposeMethod）。
+            // 合成帧（1×1 透明拆分）与关键帧不参与背景 dispose 候选。
+            if (plans.Count > 0)
+            {
+                FramePlan prev = plans[^1];
+                if (!prev.IsSynthetic)
+                {
+                    byte[] afterBg = (byte[])prev.Rgba.Clone();
+                    ClearRect(afterBg, canvasWidth, prev.X, prev.Y, prev.W, prev.H);
+                    FindChangeRect(frame.Rgba, afterBg, canvasWidth, canvasHeight,
+                        out int bgX, out int bgY, out int bgW, out int bgH);
+                    if (bgW == 0)
+                    {
+                        // libwebp empty_rect_allowed_bg = 0：即使像素与清空后的画布完全一致，
+                        // 也必须强制 1×1 帧来还原目标，而不能跳过。
+                        bgX = 0;
+                        bgY = 0;
+                        bgW = 1;
+                        bgH = 1;
+                    }
+                    else
+                    {
+                        SnapRect(ref bgX, ref bgY, ref bgW, ref bgH, canvasWidth, canvasHeight);
+                    }
+
+                    if ((long)bgW * bgH < (long)w * h)
+                    {
+                        prev.Dispose = WebpAnimationDispose.Background;
+                        before = afterBg;
+                        x = bgX;
+                        y = bgY;
+                        w = bgW;
+                        h = bgH;
+                    }
+                    else
+                    {
+                        prev.Dispose = WebpAnimationDispose.None;
+                    }
+                }
+                else
+                {
+                    // 合成帧绘制的是 1×1 全透明 BLEND，清除其矩形会破坏真实画布像素。
+                    prev.Dispose = WebpAnimationDispose.None;
+                }
+            }
 
             bool noBlend = !frame.Blend || !CanBlendExactly(frame.Rgba, before, canvasWidth, x, y, w, h);
-            bool useLossless = ChooseCodec(frame.Rgba, x, y, w, h, canvasWidth, opt);
-            byte[] rectChunks = EncodeRectChunks(frame.Rgba, canvasWidth, x, y, w, h, opt, useLossless, noBlend);
+            byte[] rectChunks = EncodeBestRect(frame.Rgba, canvasWidth, x, y, w, h, opt, noBlend,
+                seenColors, out bool useLossless);
 
             plans.Add(new FramePlan
             {
@@ -162,10 +207,8 @@ public static class WebpAnimationWriter
                 H = h,
                 NoBlend = noBlend,
                 Chunks = rectChunks,
+                UseLossless = useLossless,
             });
-
-            // 精确推进：绘制后画布即目标快照；dispose 位在下一帧的前瞻中最终确定。
-            canvas = (byte[])frame.Rgba.Clone();
         }
 
         if (plans.Count == 0)
@@ -214,33 +257,16 @@ public static class WebpAnimationWriter
         stream.Write(bytes, 0, bytes.Length);
     }
 
-    /// <summary>
-    /// 根据帧 i 在「上一帧 dispose=none」与「=background」两种画布下的差集矩形面积，
-    /// 回写上一帧的 dispose，并返回帧 i 绘制前应使用的画布。
-    /// 对照 libwebp anim_encode.c:SetFrame 的 dispose_bg_possible / area 比较。
-    /// </summary>
-    private static byte[] ResolvePreviousDispose(FramePlan prev, byte[] currentRgba,
+    /// <summary>libwebp SnapToEvenOffsets 与画布边界裁剪。</summary>
+    private static void SnapRect(ref int x, ref int y, ref int w, ref int h,
         int canvasWidth, int canvasHeight)
     {
-        // 上一帧绘制后 = prev.Rgba（state 用精确快照推进）。
-        byte[] afterNone = prev.Rgba;
-        byte[] afterBg = (byte[])prev.Rgba.Clone();
-        ClearRect(afterBg, canvasWidth, prev.X, prev.Y, prev.W, prev.H);
-
-        FindChangeRect(currentRgba, afterBg, canvasWidth, canvasHeight,
-            out _, out _, out int wBg, out int hBg);
-        FindChangeRect(currentRgba, afterNone, canvasWidth, canvasHeight,
-            out _, out _, out int wNone, out int hNone);
-
-        long areaBg = (long)wBg * hBg;
-        long areaNone = (long)wNone * hNone;
-        if (areaBg < areaNone)
-        {
-            prev.Dispose = WebpAnimationDispose.Background;
-            return afterBg;
-        }
-        prev.Dispose = WebpAnimationDispose.None;
-        return afterNone;
+        w += x & 1;
+        h += y & 1;
+        x &= ~1;
+        y &= ~1;
+        w = Math.Min(w, canvasWidth - x);
+        h = Math.Min(h, canvasHeight - y);
     }
 
     /// <summary>计算目标相对画布的最小变化矩形；无变化时 w/h 为 0。</summary>
@@ -273,20 +299,44 @@ public static class WebpAnimationWriter
         height = maxY + 1 - minYv;
     }
 
-    /// <summary>libwebp 的颜色数启发式：&lt;31 只试无损，≥194 只试有损，中间跟随默认。</summary>
-    private static bool ChooseCodec(byte[] rgba, int x, int y, int w, int h, int canvasWidth, WebpAnimationEncodeOptions opt)
+    /// <summary>
+    /// 选择编码方式并生成矩形子 chunk（libwebp allow_mixed）：
+    /// 颜色数 &lt;31 只试无损，≥194 只试有损，中间区间两种都试并取体积较小者。
+    /// </summary>
+    private static byte[] EncodeBestRect(byte[] rgba, int canvasWidth, int x, int y, int w, int h,
+        WebpAnimationEncodeOptions opt, bool noBlend, HashSet<uint> seenColors, out bool useLossless)
     {
-        if (!opt.AllowMixed) return opt.Lossless;
-        int colors = CountColors(rgba, x, y, w, h, canvasWidth, MaxColorsLossless);
-        if (colors < MinColorsLossy) return true;
-        if (colors >= MaxColorsLossless) return false;
-        return opt.Lossless;
+        if (!opt.AllowMixed)
+        {
+            useLossless = opt.Lossless;
+            return EncodeRectChunks(rgba, canvasWidth, x, y, w, h, opt, useLossless, noBlend);
+        }
+
+        int colors = CountColors(rgba, x, y, w, h, canvasWidth, MaxColorsLossless, seenColors);
+        bool tryLossless = colors < MaxColorsLossless;
+        bool tryLossy = colors >= MinColorsLossy;
+        if (tryLossless && tryLossy)
+        {
+            byte[] lossless = EncodeRectChunks(rgba, canvasWidth, x, y, w, h, opt, true, noBlend);
+            byte[] lossy = EncodeRectChunks(rgba, canvasWidth, x, y, w, h, opt, false, noBlend);
+            if (lossless.Length <= lossy.Length)
+            {
+                useLossless = true;
+                return lossless;
+            }
+            useLossless = false;
+            return lossy;
+        }
+
+        useLossless = tryLossless;
+        return EncodeRectChunks(rgba, canvasWidth, x, y, w, h, opt, useLossless, noBlend);
     }
 
     /// <summary>统计矩形内不同 ARGB 颜色数，达到 cap 提前返回。</summary>
-    private static int CountColors(byte[] rgba, int x, int y, int w, int h, int canvasWidth, int cap)
+    private static int CountColors(byte[] rgba, int x, int y, int w, int h, int canvasWidth, int cap,
+        HashSet<uint> seen)
     {
-        var seen = new HashSet<uint>();
+        seen.Clear();
         for (int row = 0; row < h; row++)
         {
             int baseIndex = ((y + row) * canvasWidth + x) * 4;
@@ -356,12 +406,12 @@ public static class WebpAnimationWriter
         {
             var plan = plans[i];
             countSinceKey++;
-            // 关键帧候选强制 dispose=none（libwebp），故仅对当前 dispose=none 的帧考虑。
-            if (countSinceKey > kmin && plan.Dispose == WebpAnimationDispose.None)
+            // 关键帧候选强制 dispose=none（libwebp），故仅对当前 dispose=none 的真实帧考虑；
+            // 合成的 1×1 透明拆分帧不参与。
+            if (!plan.IsSynthetic && countSinceKey > kmin && plan.Dispose == WebpAnimationDispose.None)
             {
-                bool useLossless = opt.Lossless;
                 byte[] keyChunks = EncodeRectChunks(plan.Rgba, canvasWidth, 0, 0,
-                    canvasWidth, canvasHeight, opt, useLossless, noBlend: true);
+                    canvasWidth, canvasHeight, opt, plan.UseLossless, noBlend: true);
                 long delta = (16L + keyChunks.Length) - (16L + plan.Chunks.Length);
                 if (delta <= bestDelta)
                 {
@@ -396,13 +446,15 @@ public static class WebpAnimationWriter
         int rest = (int)(sum - (MaxDuration - 1));
 
         // 1×1 全透明 BLEND 帧承载溢出时长（libwebp IncreasePreviousDuration）。
+        // Rgba 必须保存整幅画布的绘制后快照：透明 BLEND 不改变画布内容，故等于上一帧绘制后的状态。
+        // 该帧标记为合成帧，后续帧的 dispose/关键帧择优会跳过它。
         var one = new byte[4];
         byte[] vp8l = Vp8LEncoder.EncodeVp8L(one, 1, 1, Vp8LEncoderOptions.Auto);
         var sub = new List<byte>(16);
         WebpChunkWriter.AppendChunk(sub, WebpChunkId.Vp8L, vp8l);
         plans.Add(new FramePlan
         {
-            Rgba = one,
+            Rgba = (byte[])last.Rgba.Clone(),
             DurationMs = rest,
             Dispose = WebpAnimationDispose.None,
             X = 0,
@@ -411,6 +463,8 @@ public static class WebpAnimationWriter
             H = 1,
             NoBlend = false,
             Chunks = sub.ToArray(),
+            UseLossless = true,
+            IsSynthetic = true,
         });
     }
 
@@ -460,5 +514,7 @@ public static class WebpAnimationWriter
         public byte[] Chunks = Array.Empty<byte>();
         public byte[]? KeyChunks;
         public bool IsKeyFrame;
+        public bool UseLossless;
+        public bool IsSynthetic;
     }
 }
