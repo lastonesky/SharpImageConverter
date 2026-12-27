@@ -93,6 +93,41 @@ public class CliAnimationTests
     }
 
     /// <summary>
+    /// 造带「全局调色板 + 有效背景色索引 + 透明索引 + disposal=2」的 GIF 动图。
+    /// 真实 GIF 常见这种布局；此前解码动图时会先把逻辑屏幕背景色填成不透明，
+    /// 透明索引被合成到背景色而丢失 alpha。
+    /// </summary>
+    private static byte[] BuildGifWithGlobalPaletteAndTransparency(int width, int height, int frameCount)
+    {
+        using var ms = new MemoryStream();
+        ms.Write("GIF89a"u8);
+        ms.Write([(byte)width, (byte)(width >> 8), (byte)height, (byte)(height >> 8)]);
+        ms.WriteByte(0x81); // GCT flag=1, 4 色
+        ms.WriteByte(0x00); // bgIndex=0（白色，同时作为透明索引）
+        ms.WriteByte(0x00); // 像素宽高比
+        ms.Write([255, 255, 255, 255, 0, 0, 0, 0, 255, 0, 255, 0]); // 白/红/蓝/绿
+        ms.Write([0x21, 0xFF, 0x0B]);
+        ms.Write("NETSCAPE2.0"u8);
+        ms.Write([0x03, 0x01, 0x00, 0x00, 0x00]); // 无限循环
+
+        using var lzw = new LzwEncoder(ms);
+        for (int f = 0; f < frameCount; f++)
+        {
+            // GCE：disposal=2（恢复背景）、hasTrans=1、delay=10cs、transIndex=0
+            ms.Write([0x21, 0xF9, 0x04, 0x09, 0x0A, 0x00, 0x00, 0x00]);
+            ms.Write([0x2C, 0, 0, 0, 0, (byte)width, (byte)(width >> 8), (byte)height, (byte)(height >> 8), 0x00]);
+
+            var indices = new byte[width * height];
+            for (int y = f * 2; y < f * 2 + 8 && y < height; y++)
+                for (int x = f * 3; x < f * 3 + 8 && x < width; x++)
+                    indices[y * width + x] = 1; // 红色不透明方块
+            lzw.Encode(indices, width, height, 2);
+        }
+        ms.WriteByte(0x3B);
+        return ms.ToArray();
+    }
+
+    /// <summary>
     /// CLI：WebP 动图 → WebP 动图，帧数、时长、循环次数都要保留。
     /// </summary>
     [Fact]
@@ -252,6 +287,55 @@ public class CliAnimationTests
             }
             Assert.True(transparent > 0,
                 $"GIF 的透明背景应在 WebP 里保留，实际首帧 0 个透明像素（alpha 全被丢弃）");
+        }
+        finally
+        {
+            File.Delete(gifPath);
+            if (File.Exists(output)) File.Delete(output);
+        }
+    }
+
+    /// <summary>
+    /// CLI：带全局调色板 + 背景色索引 + 透明索引的 GIF 动图 → WebP，透明背景不能被固化成不透明底色。
+    /// </summary>
+    [Fact]
+    public void GifAnimation_WithGlobalPaletteAndTransparentIndex_To_Webp_PreservesAlpha()
+    {
+        const int w = 32, h = 24;
+        byte[] source = BuildGifWithGlobalPaletteAndTransparency(w, h, 3);
+
+        // 解码器层：透明索引必须写成 alpha=0，而不是合成到逻辑屏幕背景色
+        using (var ms = new MemoryStream(source))
+        {
+            var decoded = new GifDecoder().DecodeAnimationRgba32(ms);
+            Assert.Equal(3, decoded.RgbaFrames!.Count);
+            for (int i = 0; i < decoded.RgbaFrames.Count; i++)
+            {
+                var rgba = decoded.RgbaFrames[i].Buffer;
+                int transparent = 0;
+                for (int p = 0; p < w * h; p++) if (rgba[p * 4 + 3] == 0) transparent++;
+                Assert.Equal(w * h - 64, transparent);
+            }
+        }
+
+        string gifPath = NewTemp(".gif");
+        string output = NewTemp(".webp");
+        File.WriteAllBytes(gifPath, source);
+        try
+        {
+            var (exit, stdout, stderr) = RunCli(gifPath, output, "--to", "webp");
+            Assert.True(exit == 0, $"CLI 退出码 {exit}: {stderr}");
+
+            var anim = WebpDecoder.DecodeAnimation(File.ReadAllBytes(output));
+            Assert.Equal(3, anim.Frames.Length);
+            Assert.Equal(0, anim.LoopCount);
+            for (int i = 0; i < anim.Frames.Length; i++)
+            {
+                var rgba = anim.Frames[i].Rgba;
+                int transparent = 0;
+                for (int p = 0; p < w * h; p++) if (rgba[p * 4 + 3] == 0) transparent++;
+                Assert.Equal(w * h - 64, transparent);
+            }
         }
         finally
         {

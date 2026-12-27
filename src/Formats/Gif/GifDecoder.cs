@@ -251,6 +251,7 @@ namespace SharpImageConverter.Formats.Gif
             // 逻辑屏幕宽高各为 u16，乘积最大约 43 亿，int 会溢出成负数。
             // 整幅解码要一次性分配画布，因此这里按输出字节数直接拒绝过大的 GIF。
             bool rgbaMode = ctx.Mode is DecodeMode.Rgba32 or DecodeMode.AnimationRgba;
+            bool animationRgba = ctx.Mode == DecodeMode.AnimationRgba;
             int components = rgbaMode ? 4 : 3;
             DecodeLimits.ValidatePixelCount("GIF", width, height, components);
             int pixelCount = width * height;
@@ -281,6 +282,7 @@ namespace SharpImageConverter.Formats.Gif
             }
 
             int transIndex = -1;
+            bool seenTransparency = false;
             int disposal = 0;
             int delayCs = 0;
             byte[] desc = new byte[9];
@@ -303,6 +305,7 @@ namespace SharpImageConverter.Formats.Gif
                         ReadExact(stream, gce, 0, 4);
                         disposal = (gce[0] >> 2) & 0x07;
                         bool hasTrans = (gce[0] & 1) != 0;
+                        if (hasTrans) seenTransparency = true;
                         delayCs = gce[1] | (gce[2] << 8);
                         transIndex = hasTrans ? gce[3] : -1;
                         stream.ReadByte(); // terminator
@@ -367,7 +370,11 @@ namespace SharpImageConverter.Formats.Gif
 
                         if (!canvasReady)
                         {
-                            if (hasBgColor && !opaqueFullCover)
+                            // 透明动图不能先用逻辑屏幕背景色把画布填成不透明，否则透明索引
+                            // 只能合成到背景色而丢失 alpha（GIF→WebP 会变成不透明底色）。
+                            bool fillBg = hasBgColor && !opaqueFullCover
+                                && !(animationRgba && seenTransparency);
+                            if (fillBg)
                             {
                                 FillBackground(canvas, components, bgR, bgG, bgB);
                             }
@@ -375,10 +382,10 @@ namespace SharpImageConverter.Formats.Gif
 
                             // 只在首帧判定一次：此后的帧只会局部覆盖画布，被写入的像素 alpha 一律 255。
                             //   - opaqueFullCover：整幅画布都被本帧覆盖；
-                            //   - hasBgColor：先整幅填了背景色（同样带 alpha=255）。
+                            //   - fillBg：先整幅填了背景色（同样带 alpha=255）。
                             // 两者皆不满足时存在「从未被写入」的像素，RGBA 下其 alpha 保持初始值 0；
                             // 而 transIndex >= 0 时本帧可能写出 alpha=0。这两种情况都不断言全不透明。
-                            ctx.FirstFrameFullyOpaque = transIndex < 0 && (opaqueFullCover || hasBgColor);
+                            ctx.FirstFrameFullyOpaque = transIndex < 0 && (opaqueFullCover || fillBg);
                         }
                         long tb1 = Now(timing);
 
@@ -389,8 +396,11 @@ namespace SharpImageConverter.Formats.Gif
                         }
                         long tb2 = Now(timing);
 
+                        // 动图 RGBA 的透明索引保持「不绘制」的合成语义（保留画布当前像素）：
+                        // GIF 优化器用透明索引 + disposal=1 表达「与上一帧相同」的差分帧，
+                        // 若直接把 alpha 写 0 会破坏这类帧；透明背景靠画布初始透明来保留。
                         RenderFrame(canvas, indices, width, height, ix, iy, iw, ih, interlace, transIndex, palette, palCount, rgbaMode, opaqueFullCover,
-                            compositeTransparent: ctx.Mode == DecodeMode.AnimationRgba);
+                            compositeTransparent: animationRgba);
                         tr1 = Now(timing);
 
                         if (timing is not null)
@@ -436,7 +446,15 @@ namespace SharpImageConverter.Formats.Gif
                     long td0 = Now(timing);
                     if (disposal == 2) // Restore to background
                     {
-                        FillRect(canvas, width, height, ix, iy, iw, ih, rgbaMode, hasGct ? gct[bgIndex * 3] : (byte)0, hasGct ? gct[bgIndex * 3 + 1] : (byte)0, hasGct ? gct[bgIndex * 3 + 2] : (byte)0);
+                        // 透明动图的「恢复背景」应清为透明，而不是把逻辑屏幕背景色写成不透明像素。
+                        if (animationRgba && seenTransparency)
+                        {
+                            ClearRect(canvas, width, height, ix, iy, iw, ih);
+                        }
+                        else
+                        {
+                            FillRect(canvas, width, height, ix, iy, iw, ih, rgbaMode, hasGct ? gct[bgIndex * 3] : (byte)0, hasGct ? gct[bgIndex * 3 + 1] : (byte)0, hasGct ? gct[bgIndex * 3 + 2] : (byte)0);
+                        }
                     }
                     else if (disposal == 3 && backBuffer != null) // Restore to previous
                     {
@@ -464,7 +482,7 @@ namespace SharpImageConverter.Formats.Gif
             }
 
             long tf0 = Now(timing);
-            if (!canvasReady && hasBgColor)
+            if (!canvasReady && hasBgColor && !(animationRgba && seenTransparency))
             {
                 FillBackground(canvas, components, bgR, bgG, bgB);
             }
@@ -567,6 +585,26 @@ namespace SharpImageConverter.Formats.Gif
                             }
                         }
                     }
+                }
+            }
+        }
+
+        /// <summary>把矩形清为全透明（RGBA 画布），用于透明动图的 disposal=2。</summary>
+        private static void ClearRect(byte[] canvas, int w, int h, int ix, int iy, int iw, int ih)
+        {
+            const int comp = 4;
+            int stride = w * comp;
+            for (int y = 0; y < ih; y++)
+            {
+                int dy = iy + y;
+                if (dy >= h) continue;
+                int rowOff = dy * stride;
+                for (int x = 0; x < iw; x++)
+                {
+                    int dx = ix + x;
+                    if (dx >= w) continue;
+                    int dOff = rowOff + dx * comp;
+                    canvas[dOff] = 0; canvas[dOff + 1] = 0; canvas[dOff + 2] = 0; canvas[dOff + 3] = 0;
                 }
             }
         }
