@@ -121,7 +121,7 @@ NETSDK1176，不能带。使用者需自行安装 .NET 10 运行时；CI 冒烟�
 
 ## 七、发布前验证
 
-CI 工作流对**三个平台都做实机冒烟测试**（同一份 `examples/car.png` 跑 `PNG→WebP`、`WebP→PNG`、`PNG→JPEG`，三个输出都必须非空），目的就是证明纯托管编解码在该平台/架构可运行（含 NEON 分派路径）。日常提交另有 `ci.yml` 在 `windows-latest` / `ubuntu-latest` / `macos-15` 上跑快速测试集。
+CI 工作流对**三个平台都做实机冒烟测试**（同一份 `examples/car.png` 跑 `PNG→WebP`、`WebP→PNG`、`PNG→JPEG`，三个输出都必须非空），目的就是证明纯托管编解码在该平台/架构可运行（含 NEON 分派路径）。日常提交由 `ci.yml` 在 `windows-latest` / `ubuntu-latest` 上跑快速测试集；`macos-15`（arm64）的测试覆盖在 `nightly.yml`（arm64 托管 runner 容量不足，排队超时会误报日常提交，已移出 ci 门禁；发 tag 时 `release.yml` 仍会在 `macos-15` 上做实机冒烟）。
 
 | RID | 验证方式 | 本机可行性 |
 |---|---|---|

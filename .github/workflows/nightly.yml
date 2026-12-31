@@ -1,8 +1,10 @@
 name: nightly
 
 # 夜间门禁：跑 CI 里刻意跳过的重活——Category=Slow 的大图用例、
-# PublishAot / PublishTrimmed 兼容性校验。失败不阻断日常 PR，但每天早上
-# 给仓库维护者一个明确信号：昂贵的路径是否仍然健康。
+# PublishAot / PublishTrimmed 兼容性校验，以及 macOS arm64（NEON 分派）全量测试。
+# macOS arm64 覆盖在此而不在 ci.yml：macos-15 托管 runner 容量不足时，job 会排队
+# 约 15 分钟后被 GitHub 取消且从未启动（run 直接判红），不能让它误报日常提交。
+# 失败不阻断日常 PR，但每天早上给仓库维护者一个明确信号：昂贵的路径是否仍然健康。
 #
 # 只在「距上次 nightly 有提交变化」时才跑重活：detect-changes job 查询本 workflow
 # 最近一次完成的 run 的 head_sha，与当前 github.sha 比较，相同则后续 job 全部跳过。
@@ -75,6 +77,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS arm64（NEON 分派）覆盖在这里：日常 ci.yml 只跑 x64 两平台，
+        # 这里是唯一在原生 ARM runner 上跑全量（含 Slow）测试的地方。
         os: [windows-latest, ubuntu-latest, macos-15]
     steps:
       - uses: actions/checkout@v5

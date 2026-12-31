@@ -1,5 +1,14 @@
 ## 未发布
 
+### CI：macOS arm64 移出日常门禁，归入 nightly
+
+- `macos-15`（arm64）托管 runner 容量不足时，job 会排队约 15 分钟后被 GitHub 取消
+  （`The job was not acquired by Runner of type hosted`，`runner_id=0`、无步骤、从未启动），
+  整个 run 仍判定为 `failure`；`continue-on-error` 对未启动的 job 无效，无法在 workflow 内消除。
+- `.github/workflows/ci.yml` 矩阵收敛为 `windows-latest` + `ubuntu-latest`；macOS arm64
+  （NEON 分派）全量测试覆盖移至 `.github/workflows/nightly.yml` 的 `slow-tests` 矩阵，
+  失败不再阻断 PR。`release.yml` 仍在 `macos-15` 上做实机冒烟。
+
 ### 修复：WebP 动图/编码/解码审查问题回归
 
 - **动图重复帧误吞**：跳过重复帧改为仅与上一帧实际显示画布比较；`dispose=background`

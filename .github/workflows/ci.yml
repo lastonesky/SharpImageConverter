@@ -6,8 +6,10 @@ name: ci
 #
 # 为什么必须有这一层：仓库此前只有 tag 触发的流水线，日常提交没有回归门禁，
 # 而项目的验收口径是「产物逐字节一致」，恰恰最依赖自动回归。见 docs/Review-2026-10-30.md §5.1。
-# macOS arm64 也在日常门禁内：大量 SIMD 走 NEON 分派（见 docs/ArmFindings.md），
-# 只在发 tag 时跑一次 CLI 冒烟挡不住日常提交引入的跨架构逐位回归。
+# macOS arm64（NEON 分派，见 docs/ArmFindings.md）不在日常门禁内：macos-15 托管
+# runner 容量不足时，job 会排队约 15 分钟后被 GitHub 取消且从未启动（run 直接判红），
+# 不能让它误报日常提交。ARM 覆盖移到 nightly.yml（失败不阻断 PR，仍给维护者信号）；
+# 发 tag 时 release.yml 仍会在原生 ARM runner 上做实机冒烟。
 
 on:
   push:
@@ -37,9 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # x64 两个主力平台 + macOS arm64（macos-15 是 arm64，别用排队常超时的 macos-26）。
-        # 同一份测试集在三种 ISA 上运行：x86 SSE/AVX 与 ARM NEON 分派都每天被覆盖。
-        os: [windows-latest, ubuntu-latest, macos-15]
+        # 日常门禁只跑 x64 两个主力平台：x86 SSE/AVX 分派每次 push / PR 都被覆盖。
+        # macOS arm64（NEON 分派）全量覆盖在 nightly.yml 的 slow-tests 矩阵里。
+        # 原因：macos-15 托管 runner 容量不足，job 可能排队约 15 分钟后被 GitHub 取消
+        # （"The job was not acquired by Runner of type hosted..."，job 从未启动），
+        # 把日常提交误报成失败。
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v5
 

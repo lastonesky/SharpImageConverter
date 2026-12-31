@@ -335,9 +335,12 @@ SQRDMLAH(acc, a, b) = sat16( acc + ((2·a·b + 0x8000) >> 16) )
 
 ## 11. 日常门禁与本机复测
 
-ARM 路径不再是「发 tag 才跑一次」：`.github/workflows/ci.yml` 的矩阵已包含 `macos-15`
-（arm64），每次 push / PR 都在原生 ARM runner 上编译并跑 `Category!=Slow` 测试集，
+ARM 路径不再是「发 tag 才跑一次」：`.github/workflows/nightly.yml` 的 `slow-tests` 矩阵
+包含 `macos-15`（arm64），在原生 ARM runner 上编译并跑全量测试集（含 `Category!=Slow` 与 Slow），
 覆盖 NEON 分派与 SIMD 原语对拍（见 `SharpImageConverter.Tests/Compat/SimdCompatTests.cs`）。
+该覆盖自 1.4.1 起原本在 `ci.yml` 日常门禁内，后因 `macos-15` 托管 runner 容量不足
+（job 排队约 15 分钟后被取消且从未启动，run 误报失败）移至 nightly；`release.yml` 仍在
+`macos-15` 上做 tag 实机冒烟，日常提交不再被 ARM runner 排队阻塞。
 
 在 M4 Mac mini 上复现同一套门禁：
 
@@ -352,4 +355,4 @@ bash tools/build-cli.sh osx-arm64       # 目录式产物，脚本自动 ad-hoc 
 **门禁上线当天就抓到一个真 bug**：`SimdHelper` 的 7 处 BGR/BGRA 转换把
 `VectorTableLookup(table, indices)` 的参数写反（照抄 `Ssse3.Shuffle(value, mask)` 的顺序），
 M4 上 20 个测试失败、像素被静默清零；修复后 568 项快速测试全绿（见 `docs/SimdPitfalls.md` K16）。
-这正是 ARM 从「发版冒烟」升级为「日常门禁」的价值：功能测试在 x86 上全绿，错误只在 NEON 分支暴露。
+这正是 ARM 从「发版冒烟」升级为「持续覆盖」的价值：功能测试在 x86 上全绿，错误只在 NEON 分支暴露。
