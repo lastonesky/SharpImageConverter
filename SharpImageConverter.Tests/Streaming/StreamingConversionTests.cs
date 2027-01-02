@@ -486,6 +486,46 @@ namespace SharpImageConverter.Tests
         }
 
         [Fact]
+        public void CheckPlain_WebpPolicyPixelLimit_FallsBackToStreaming()
+        {
+            // 只写 RIFF + VP8 帧：内存预检只读文件头宽高（8000×9000 = 7200 万像素），
+            // 超出 WebpDecoder.MaxDecodedPixels 默认 6400 万，但远低于数组表示边界。
+            int w = 8000, h = 9000;
+            byte[] header =
+            [
+                (byte)'R', (byte)'I', (byte)'F', (byte)'F',
+                22, 0, 0, 0,
+                (byte)'W', (byte)'E', (byte)'B', (byte)'P',
+                (byte)'V', (byte)'P', (byte)'8', (byte)' ',
+                10, 0, 0, 0,
+                0x00, 0x00, 0x00,             // 帧标记（关键帧）
+                0x9D, 0x01, 0x2A,             // 起始码
+                (byte)(w & 0xFF), (byte)((w >> 8) & 0xFF),
+                (byte)(h & 0xFF), (byte)((h >> 8) & 0xFF),
+            ];
+            string webp = NewTemp(".webp");
+            try
+            {
+                File.WriteAllBytes(webp, header);
+
+                // 预算给足：以前会放行整幅解码、随后被 64 MP 像素上限拒绝；
+                // 现在预检按 WebP 实际上限判定，直接切到流式。
+                var streaming = MemoryGuard.CheckPlain(ImageFormatKind.Webp, ImageFormatKind.Png, webp, long.MaxValue / 4);
+                Assert.Equal(MemoryGuard.Action.UseStreaming, streaming.Action);
+                Assert.Contains("WebP 解码像素上限", streaming.Reason, StringComparison.Ordinal);
+
+                // 目标 WebP 需要整幅输入：必须直接拒绝，而不是先挑流式再失败。
+                var refused = MemoryGuard.CheckPlain(ImageFormatKind.Webp, ImageFormatKind.Webp, webp, long.MaxValue / 4);
+                Assert.Equal(MemoryGuard.Action.Refuse, refused.Action);
+                Assert.Contains("超出单幅解码上限", refused.Reason, StringComparison.Ordinal);
+            }
+            finally
+            {
+                if (File.Exists(webp)) File.Delete(webp);
+            }
+        }
+
+        [Fact]
         public void CheckPlain_OversizePixels_PrefersStreamingOnlyWhenTargetSupportsIt()
         {
             string png = NewTemp(".png");

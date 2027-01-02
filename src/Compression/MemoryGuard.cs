@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using SharpImageConverter.Core;
+using SharpImageConverter.Formats.Webp;
 
 namespace SharpImageConverter.Compression
 {
@@ -94,7 +95,14 @@ namespace SharpImageConverter.Compression
             // 整幅解码的输出至少 3 B/px：像素数超过单个数组的表示能力时，再充裕的 RAM 也放不下，
             // 只能走逐行流式（若该组合支持），否则拒绝。否则内存预检会在「预算够」时误判放行，
             // 随后解码器再抛出「超出单幅解码上限」。
-            long fullDecodePixelLimit = DecodeLimits.MaxBufferBytes / 3;
+            // WebP 整幅解码还有实现自身的像素上限（默认 6400 万，可经 WebpDecoder.MaxDecodedPixels 调高），
+            // 低于数组边界；超过它整幅路径会抛 WebpUnsupportedException，预检必须按同一口径判定。
+            long bufferPixelLimit = DecodeLimits.MaxBufferBytes / 3;
+            bool webpPolicyLimited = source == ImageFormatKind.Webp && WebpDecoder.MaxDecodedPixels < bufferPixelLimit;
+            long fullDecodePixelLimit = webpPolicyLimited ? WebpDecoder.MaxDecodedPixels : bufferPixelLimit;
+            string oversizeNote = webpPolicyLimited
+                ? "（WebP 解码像素上限，可用 WebpDecoder.MaxDecodedPixels 调高）"
+                : "（整幅像素缓冲无法用单个数组表示）";
             bool oversize = pixels > fullDecodePixelLimit;
 
             if (!oversize && estimate <= budget)
@@ -110,7 +118,7 @@ namespace SharpImageConverter.Compression
                 if (streamingEstimate <= budget)
                 {
                     string reason = oversize
-                        ? $"图像 {width}×{height}（{pixels:N0} 像素）超出单幅解码上限 {fullDecodePixelLimit:N0} 像素（整幅像素缓冲无法用单个数组表示）"
+                        ? $"图像 {width}×{height}（{pixels:N0} 像素）超出单幅解码上限 {fullDecodePixelLimit:N0} 像素{oversizeNote}"
                         : $"预计峰值 {Mb(estimate)} MB，超过预算 {Mb(budget)} MB";
                     return new Verdict(Action.UseStreaming, streamingEstimate, budget,
                         $"{reason}；可改用流式处理（预计 {Mb(streamingEstimate)} MB）");
@@ -121,7 +129,7 @@ namespace SharpImageConverter.Compression
             {
                 return new Verdict(Action.Refuse, estimate, budget,
                     $"图像 {width}×{height}（{pixels:N0} 像素）超出单幅解码上限 {fullDecodePixelLimit:N0} 像素" +
-                    "（整幅像素缓冲无法用单个数组表示），且该源/目标组合不支持逐行处理；已拒绝处理。");
+                    $"{oversizeNote}，且该源/目标组合不支持逐行处理；已拒绝处理。");
             }
 
             return new Verdict(Action.Refuse, estimate, budget,
@@ -151,12 +159,16 @@ namespace SharpImageConverter.Compression
             long estimate = EstimateOptimizeBytes(source, pixels, frameCount, options) + TryGetFileLength(inputPath);
 
             // optimize 需要整幅像素做候选搜索，没有流式降级路径：超出单幅解码上限时直接拒绝。
-            long fullDecodePixelLimit = DecodeLimits.MaxBufferBytes / 3;
+            // WebP 的整幅解码还受 WebpDecoder.MaxDecodedPixels（默认 6400 万）约束，按同一口径判定。
+            long bufferPixelLimit = DecodeLimits.MaxBufferBytes / 3;
+            long fullDecodePixelLimit = source == ImageFormatKind.Webp
+                ? Math.Min(bufferPixelLimit, WebpDecoder.MaxDecodedPixels)
+                : bufferPixelLimit;
             if (pixels > fullDecodePixelLimit)
             {
                 return new Verdict(Action.Refuse, estimate, budget,
                     $"图像 {width}×{height}（{pixels:N0} 像素）超出单幅解码上限 {fullDecodePixelLimit:N0} 像素" +
-                    "（整幅像素缓冲无法用单个数组表示），optimize 无法逐行处理；已拒绝。");
+                    "（整幅像素缓冲无法用单个数组表示，或超出 WebP 解码像素上限），optimize 无法逐行处理；已拒绝。");
             }
 
             if (estimate <= budget)

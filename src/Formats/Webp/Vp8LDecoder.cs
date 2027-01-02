@@ -99,7 +99,8 @@ public static class Vp8LDecoder
         height = (int)reader.ReadBits(14) + 1;
         if (width < 1 || height < 1 || width > MaxDimension || height > MaxDimension)
             throw new WebpBitstreamException($"VP8L 尺寸 {width}x{height} 超出规格");
-        WebpDecoder.ValidatePixelCount(width, height);
+        // 这里不做整幅像素上限校验：本帧头解析也被逐行流式（Vp8LRowDecoder）复用，
+        // 整帧路径的像素上限由 WebpDecoder 的各解码入口在分配前统一执行。
 
         _ = reader.ReadBits(1); // alpha_used
         int version = (int)reader.ReadBits(3);

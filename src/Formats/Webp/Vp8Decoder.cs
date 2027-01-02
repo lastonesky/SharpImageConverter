@@ -218,6 +218,9 @@ internal sealed class Vp8Decoder
     private Vp8DecodedImage Run()
     {
         ParseFrameHeader();
+        // 整帧解码的像素上限只约束整帧路径（窗口/逐行模式的内存与像素总数无关）。
+        if (!_windowed)
+            WebpDecoder.ValidatePixelCount(_width, _height);
         ParseGlobalHeader();
         AllocatePlanes();
         DecodeFrame();
@@ -335,7 +338,6 @@ internal sealed class Vp8Decoder
 
         if (_width == 0 || _height == 0)
             throw new WebpBitstreamException("VP8 图像宽高为 0");
-        WebpDecoder.ValidatePixelCount(_width, _height);
 
         if (partitionLength > _data.Length - _offset)
             throw new WebpBitstreamException("VP8 partition0 长度超出 chunk 数据范围");
